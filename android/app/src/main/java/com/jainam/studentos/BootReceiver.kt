@@ -15,22 +15,15 @@ class BootReceiver : BroadcastReceiver() {
         try {
             if (intent?.action != Intent.ACTION_BOOT_COMPLETED) return
 
-            if (!isAccessibilityServiceEnabled(context)) {
+            val accessibilityStatus = AccessibilityServiceStatus.read(context)
+            // Only an authoritative disabled result is evidence that the user
+            // needs to re-enable the service. A failed/unavailable read must
+            // not produce a false "service is off" notification.
+            if (accessibilityStatus.status == AccessibilityServiceStatus.STATUS_DISABLED) {
                 postServiceDownNotification(context)
             }
         } catch (e: Exception) {
             android.util.Log.e(TAG, "BootReceiver error", e)
-        }
-    }
-
-    private fun isAccessibilityServiceEnabled(context: Context): Boolean {
-        val am = context.getSystemService(Context.ACCESSIBILITY_SERVICE)
-                as android.view.accessibility.AccessibilityManager
-        val enabledServices = am.getEnabledAccessibilityServiceList(
-            android.accessibilityservice.AccessibilityServiceInfo.FEEDBACK_ALL_MASK
-        )
-        return enabledServices.any {
-            it.resolveInfo?.serviceInfo?.packageName == context.packageName
         }
     }
 

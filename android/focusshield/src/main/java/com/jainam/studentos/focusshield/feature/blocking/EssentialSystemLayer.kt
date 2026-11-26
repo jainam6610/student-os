@@ -95,25 +95,33 @@ class EssentialSystemLayer(private val context: Context) {
     }
 
     fun checkPackage(packageName: String): AllowReason? {
-        if (packageName.isBlank()) return AllowReason.SYSTEM_CRITICAL
-        if (packageName == SELF_PACKAGE) return AllowReason.SELF_PACKAGE
-        if (isHomeLauncher(packageName)) return AllowReason.HOME_LAUNCHER
-        if (isEnabledKeyboard(packageName)) return AllowReason.ENABLED_KEYBOARD
-        if (isSystemUiOrSettings(packageName)) return AllowReason.SYSTEM_UI
-        if (isPackageInstaller(packageName)) return AllowReason.PACKAGE_INSTALLER
-        if (isPermissionController(packageName)) return AllowReason.PERMISSION_CONTROLLER
-        if (isDialer(packageName)) return AllowReason.EMERGENCY_DIALER
-        if (isClockOrAlarm(packageName)) return AllowReason.CLOCK_ALARM
-        if (packageName in SYSTEM_CRITICAL_PACKAGES) return AllowReason.SYSTEM_CRITICAL
-        if (packageName.startsWith("com.android.systemui") ||
-            packageName.startsWith("com.android.settings") ||
-            packageName.startsWith("com.android.phone") ||
-            packageName.startsWith("com.android.nfc") ||
-            packageName.startsWith("com.android.bluetooth") ||
-            packageName.startsWith("com.google.android.apps.work")) {
-            return AllowReason.SYSTEM_UI
+        return try {
+            if (packageName.isBlank()) return AllowReason.SYSTEM_CRITICAL
+            if (packageName == SELF_PACKAGE) return AllowReason.SELF_PACKAGE
+            if (isHomeLauncher(packageName)) return AllowReason.HOME_LAUNCHER
+            if (isEnabledKeyboard(packageName)) return AllowReason.ENABLED_KEYBOARD
+            if (isSystemUiOrSettings(packageName)) return AllowReason.SYSTEM_UI
+            if (isPackageInstaller(packageName)) return AllowReason.PACKAGE_INSTALLER
+            if (isPermissionController(packageName)) return AllowReason.PERMISSION_CONTROLLER
+            if (isDialer(packageName)) return AllowReason.EMERGENCY_DIALER
+            if (isClockOrAlarm(packageName)) return AllowReason.CLOCK_ALARM
+            if (packageName in SYSTEM_CRITICAL_PACKAGES) return AllowReason.SYSTEM_CRITICAL
+            if (packageName.startsWith("com.android.systemui") ||
+                packageName.startsWith("com.android.settings") ||
+                packageName.startsWith("com.android.phone") ||
+                packageName.startsWith("com.android.nfc") ||
+                packageName.startsWith("com.android.bluetooth") ||
+                packageName.startsWith("com.google.android.apps.work")) {
+                return AllowReason.SYSTEM_UI
+            }
+            null
+        } catch (error: Exception) {
+            // PackageManager may throw for APEX-backed, isolated, virtual, or
+            // restricted packages. Classification must never terminate the
+            // accessibility service; fail open so the phone remains usable.
+            Log.w(TAG, "Package classification failed for $packageName; allowing it", error)
+            AllowReason.SYSTEM_CRITICAL
         }
-        return null
     }
 
     fun getAllowReason(packageName: String): String {
@@ -230,8 +238,20 @@ class EssentialSystemLayer(private val context: Context) {
         }
         if (resolveInfo?.activityInfo?.packageName == packageName) return true
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val rolePkg = packageManager.getInstallerPackageName(packageName)
-            if (rolePkg == packageName) return true
+            // Android 16 throws IllegalArgumentException for some APEX-backed
+            // packages (for example com.google.android.photopicker). This lookup
+            // is only a compatibility hint and must never escape the event
+            // callback and kill the accessibility service.
+            val installerPackage = try {
+                packageManager.getInstallerPackageName(packageName)
+            } catch (_: IllegalArgumentException) {
+                null
+            } catch (_: PackageManager.NameNotFoundException) {
+                null
+            } catch (_: SecurityException) {
+                null
+            }
+            if (installerPackage == packageName) return true
         }
         return false
     }

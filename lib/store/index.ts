@@ -106,7 +106,6 @@ export const useStore = create<StudentOSState>()(
         focusSessions: state.focusSessions,
         events: state.events,
         focusShieldMode: state.focusShieldMode,
-        accessibilityServiceEnabled: state.accessibilityServiceEnabled,
         accentColor: state.accentColor,
         fontSize: state.fontSize,
         autoStartFocus: state.autoStartFocus,

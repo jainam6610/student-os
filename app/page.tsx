@@ -22,6 +22,7 @@ import { syncShieldSettingsToNative } from '@/lib/deep-lock/shield-sync'
 import { vibrate } from '@/lib/notifications'
 import { App } from '@capacitor/app'
 import { refreshAlarmsAfterPermissionChange } from '@/lib/scheduling'
+import { useAccessibilityServiceStatus } from '@/hooks/use-accessibility-service-status'
 
 const Dashboard = lazy(() => import('@/components/dashboard').then(m => ({ default: m.Dashboard })))
 const FocusView = lazy(() => import('@/Focus/components/FocusView').then(m => ({ default: m.FocusView })))
@@ -128,6 +129,10 @@ export default function StudentOS() {
   const sidebarOpen = useStore((s) => s.sidebarOpen)
   const setSidebarOpen = useStore((s) => s.setSidebarOpen)
   const handleOpenSidebar = useCallback(() => setSidebarOpen(true), [setSidebarOpen])
+
+  // Resolve Android's accessibility state from the device instead of restoring
+  // a stale permission value from local storage.
+  useAccessibilityServiceStatus()
 
   // Initialize focus service and wire completion to Zustand store
   useEffect(() => {

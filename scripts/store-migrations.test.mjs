@@ -2,9 +2,22 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { useStore } from '../lib/store/index.ts'
 import { migrateStoreState } from '../lib/store/migrations.ts'
+import {
+  normalizeAccessibilityServiceStatus,
+  normalizeDeepLockAccessibilityStatus,
+} from '../lib/deep-lock/plugin.ts'
 
 const initialState = useStore.getInitialState()
 const persistedFields = Object.keys(useStore.persist.getOptions().partialize(initialState))
+
+assert.ok(
+  !persistedFields.includes('accessibilityServiceEnabled'),
+  'accessibility service state is device state and must not be persisted',
+)
+assert.ok(
+  !persistedFields.includes('accessibilityServiceRunning'),
+  'accessibility service runtime state is device state and must not be persisted',
+)
 
 const fixtures = [
   {
@@ -98,4 +111,37 @@ test('v28 turns the screen-reading content filters off', () => {
   // Whole-app lists are untouched by that migration.
   const withBlocks = migrateStoreState({ blockShorts: true, alwaysBlockedApps: ['com.google.android.youtube'] }, 27)
   assert.deepEqual(withBlocks.alwaysBlockedApps, ['com.google.android.youtube'])
+})
+
+test('v29 clears stale persisted accessibility state', () => {
+  const migrated = migrateStoreState(
+    {
+      accessibilityServiceEnabled: false,
+      accessibilityServiceRunning: false,
+      focusShieldMode: 'deep-lock',
+    },
+    28,
+  )
+  assert.equal(migrated.accessibilityServiceEnabled, null)
+  assert.equal(migrated.accessibilityServiceRunning, null)
+  assert.equal(migrated.focusShieldMode, 'deep-lock')
+})
+
+test('an unavailable accessibility read remains unknown instead of disabled', () => {
+  const dedicated = normalizeAccessibilityServiceStatus({
+    enabled: false,
+    serviceRunning: false,
+    status: 'unavailable',
+    checkedAt: 123,
+  })
+  assert.equal(dedicated.status, 'unavailable')
+  assert.equal(dedicated.enabled, false)
+
+  const aggregate = normalizeDeepLockAccessibilityStatus({
+    accessibilityEnabled: false,
+    accessibilityStatus: 'unavailable',
+    accessibilityCheckedAt: 123,
+  })
+  assert.equal(aggregate.accessibilityStatus, 'unavailable')
+  assert.equal(aggregate.accessibilityEnabled, null)
 })

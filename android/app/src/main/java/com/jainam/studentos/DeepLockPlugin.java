@@ -8,7 +8,6 @@ import android.content.SharedPreferences;
 import android.os.Build;
 import android.provider.Settings;
 import android.util.Log;
-import android.view.accessibility.AccessibilityManager;
 
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
@@ -796,23 +795,18 @@ public class DeepLockPlugin extends Plugin {
     @PluginMethod
     public void isAccessibilityServiceEnabled(PluginCall call) {
         Log.d(TAG, "entering isAccessibilityServiceEnabled");
-        AccessibilityManager am = (AccessibilityManager) getContext()
-                .getSystemService(Context.ACCESSIBILITY_SERVICE);
-        List<android.accessibilityservice.AccessibilityServiceInfo> enabledServices =
-                am.getEnabledAccessibilityServiceList(
-                        android.accessibilityservice.AccessibilityServiceInfo.FEEDBACK_ALL_MASK);
+        AccessibilityServiceStatus.Status status = AccessibilityServiceStatus.read(getContext());
 
-        boolean found = false;
-        for (android.accessibilityservice.AccessibilityServiceInfo service : enabledServices) {
-            if (service.getResolveInfo().serviceInfo.packageName.equals(getContext().getPackageName())) {
-                found = true;
-                break;
-            }
-        }
-
-        Log.i(TAG, "isAccessibilityServiceEnabled — found=" + found);
+        Log.i(TAG, "isAccessibilityServiceEnabled — status=" + status.getStatus()
+                + " running=" + status.isServiceRunning());
         JSObject result = new JSObject();
-        result.put("enabled", found);
+        result.put("enabled", status.isEnabled());
+        result.put("serviceRunning", status.isServiceRunning());
+        result.put("status", status.getStatus());
+        result.put("checkedAt", status.getCheckedAt());
+        if (status.getError() != null) {
+            result.put("error", status.getError());
+        }
         call.resolve(result);
         Log.d(TAG, "exiting isAccessibilityServiceEnabled");
     }
@@ -1313,19 +1307,16 @@ public class DeepLockPlugin extends Plugin {
         FocusShieldManager fsm = getFocusShield();
         JSObject result = new JSObject();
 
-        // Permission statuses
-        try {
-            AccessibilityManager am = (AccessibilityManager) ctx.getSystemService(Context.ACCESSIBILITY_SERVICE);
-            List<android.accessibilityservice.AccessibilityServiceInfo> enabledServices =
-                am.getEnabledAccessibilityServiceList(android.accessibilityservice.AccessibilityServiceInfo.FEEDBACK_ALL_MASK);
-            boolean found = false;
-            for (android.accessibilityservice.AccessibilityServiceInfo service : enabledServices) {
-                if (service.getResolveInfo().serviceInfo.packageName.equals(ctx.getPackageName())) {
-                    found = true; break;
-                }
-            }
-            result.put("accessibilityEnabled", found);
-        } catch (Exception e) { result.put("accessibilityEnabled", false); }
+        // Permission statuses. Use the same exact-component resolver as the
+        // dedicated permission method so the dashboard and Focus banner cannot
+        // disagree about whether this service is enabled.
+        AccessibilityServiceStatus.Status accessibilityStatus = AccessibilityServiceStatus.read(ctx);
+        result.put("accessibilityEnabled", accessibilityStatus.isEnabled());
+        result.put("accessibilityStatus", accessibilityStatus.getStatus());
+        result.put("accessibilityCheckedAt", accessibilityStatus.getCheckedAt());
+        if (accessibilityStatus.getError() != null) {
+            result.put("accessibilityError", accessibilityStatus.getError());
+        }
 
         try {
             android.app.NotificationManager nm = (android.app.NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
@@ -1360,8 +1351,7 @@ public class DeepLockPlugin extends Plugin {
             result.put("usageAccessGranted", false);
         }
 
-        boolean serviceRunning = DeepLockService.isServiceRunning();
-        result.put("serviceRunning", serviceRunning);
+        result.put("serviceRunning", accessibilityStatus.isServiceRunning());
 
         // Session status
         if (fsm != null) {

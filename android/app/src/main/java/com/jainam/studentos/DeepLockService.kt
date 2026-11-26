@@ -119,7 +119,13 @@ class DeepLockService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        FocusShieldBridge.getManager()?.onAccessibilityEvent(event)
+        try {
+            FocusShieldBridge.getManager()?.onAccessibilityEvent(event)
+        } catch (error: Exception) {
+            // The system invokes this callback on the app's main process. Never
+            // allow one malformed event to terminate the AccessibilityService.
+            Log.e(TAG, "onAccessibilityEvent failed", error)
+        }
     }
 
     override fun onInterrupt() {}
@@ -162,14 +168,10 @@ class DeepLockService : AccessibilityService() {
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .build()
 
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            startForeground(
-                NOTIFICATION_ID, notification,
-                android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
-            )
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
-        }
+        // A notification/FGS failure must never terminate the accessibility
+        // service. Some OEM builds reject foreground promotion while the
+        // service is binding; the blocking engine is still usable without it.
+        startForegroundNotification(notification)
     }
 
     /** Re-attach this service as foreground (session running). */

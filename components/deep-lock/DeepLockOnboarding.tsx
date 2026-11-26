@@ -86,6 +86,7 @@ export function DeepLockOnboarding({ onClose }: Props) {
   // Access identifies the foreground app. The other three are optional.
   const requiredReady =
     status?.accessibilityEnabled === true &&
+    status?.serviceRunning === true &&
     status?.usageAccessGranted === true
 
   const filteredApps = useMemo(() => {
@@ -161,6 +162,7 @@ export function DeepLockOnboarding({ onClose }: Props) {
     label: string,
     ok: boolean | null,
     icon: React.ElementType,
+    unknownLabel: 'Checking' | 'Unknown' = 'Checking',
   ) => {
     const Icon = icon
     return (
@@ -185,7 +187,7 @@ export function DeepLockOnboarding({ onClose }: Props) {
             ok === true ? 'bg-green-500/10 text-green-400' : ok === false ? 'bg-amber-500/10 text-amber-400' : 'bg-secondary text-muted-foreground',
           )}
         >
-          {ok === true ? 'Ready' : ok === false ? 'Missing' : 'Checking'}
+          {ok === true ? 'Ready' : ok === false ? 'Missing' : unknownLabel}
         </span>
       </div>
     )
@@ -238,7 +240,12 @@ export function DeepLockOnboarding({ onClose }: Props) {
               </p>
 
               <div className="space-y-2 mb-4">
-                {statusRow('Accessibility service', status?.accessibilityEnabled ?? null, Eye)}
+                {statusRow(
+                  'Accessibility service',
+                  status?.accessibilityEnabled ?? null,
+                  Eye,
+                  status?.accessibilityStatus === 'unavailable' ? 'Unknown' : 'Checking',
+                )}
                 {statusRow('Usage access', status?.usageAccessGranted ?? null, Activity)}
                 {statusRow('Focus Shield service', status?.serviceRunning ?? null, ShieldCheck)}
               </div>

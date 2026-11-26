@@ -20,8 +20,25 @@ export interface BlockedAppEvent {
   timestamp: number
 }
 
+export type AccessibilityServiceCheckStatus = 'enabled' | 'disabled' | 'unavailable'
+
+export interface AccessibilityServiceStatus {
+  /** True only when Android authoritatively reports this exact service enabled. */
+  enabled: boolean
+  /** True only while the native AccessibilityService instance is bound. */
+  serviceRunning: boolean
+  /** `unavailable` means the check failed; it must not be treated as disabled. */
+  status: AccessibilityServiceCheckStatus
+  checkedAt: number
+  error?: string
+}
+
 export interface DeepLockStatus {
-  accessibilityEnabled: boolean
+  /** `null` means the current Android state could not be read reliably. */
+  accessibilityEnabled: boolean | null
+  accessibilityStatus: AccessibilityServiceCheckStatus
+  accessibilityCheckedAt?: number
+  accessibilityError?: string
   usageAccessGranted: boolean
   notificationPermissionGranted: boolean
   dndGranted: boolean
@@ -38,6 +55,55 @@ export interface DeepLockStatus {
     totalMinutes: number
     interruptionCount: number
     streak: number
+  }
+}
+
+type AccessibilityStatusInput = Partial<AccessibilityServiceStatus> | null | undefined
+type DeepLockAccessibilityInput = Partial<
+  Pick<DeepLockStatus, 'accessibilityEnabled' | 'accessibilityStatus' | 'accessibilityCheckedAt'>
+> | null | undefined
+
+/** Normalizes the dedicated native permission response without losing `unavailable`. */
+export function normalizeAccessibilityServiceStatus(
+  result: AccessibilityStatusInput,
+): AccessibilityServiceStatus {
+  const rawStatus = result?.status
+  const status: AccessibilityServiceCheckStatus =
+    rawStatus === 'enabled' || rawStatus === 'disabled' || rawStatus === 'unavailable'
+      ? rawStatus
+      : result?.enabled === true
+        ? 'enabled'
+        : 'disabled'
+
+  return {
+    enabled: status === 'enabled',
+    serviceRunning: result?.serviceRunning === true,
+    status,
+    checkedAt: typeof result?.checkedAt === 'number' ? result.checkedAt : Date.now(),
+    ...(typeof result?.error === 'string' ? { error: result.error } : {}),
+  }
+}
+
+/** Normalizes the aggregate status response; unavailable is never a false "off". */
+export function normalizeDeepLockAccessibilityStatus(
+  result: DeepLockAccessibilityInput,
+): Pick<DeepLockStatus, 'accessibilityEnabled' | 'accessibilityStatus' | 'accessibilityCheckedAt'> {
+  const rawStatus = result?.accessibilityStatus
+  const status: AccessibilityServiceCheckStatus =
+    rawStatus === 'enabled' || rawStatus === 'disabled' || rawStatus === 'unavailable'
+      ? rawStatus
+      : result?.accessibilityEnabled === true
+        ? 'enabled'
+        : result?.accessibilityEnabled === false
+          ? 'disabled'
+          : 'unavailable'
+
+  return {
+    accessibilityEnabled: status === 'unavailable' ? null : status === 'enabled',
+    accessibilityStatus: status,
+    accessibilityCheckedAt: typeof result?.accessibilityCheckedAt === 'number'
+      ? result.accessibilityCheckedAt
+      : Date.now(),
   }
 }
 
@@ -81,7 +147,7 @@ export interface DeepLockPluginInterface {
   stopDeepLock(): Promise<{ success: boolean; error?: string }>
   setMode(mode: 'deep-lock' | 'hardcore'): Promise<void>
   updateWhitelist(whitelist: string[]): Promise<{ success: boolean; error?: string }>
-  isAccessibilityServiceEnabled(): Promise<{ enabled: boolean }>
+  isAccessibilityServiceEnabled(): Promise<AccessibilityServiceStatus>
   openAccessibilitySettings(): Promise<void>
   setProminentDisclosureAccepted(accepted: boolean): Promise<void>
   requestScreenPinning(): Promise<void>
@@ -217,10 +283,28 @@ export const deepLockPlugin: DeepLockPluginInterface = {
     }
   },
 
-  async isAccessibilityServiceEnabled(): Promise<{ enabled: boolean }> {
+  async isAccessibilityServiceEnabled(): Promise<AccessibilityServiceStatus> {
     const plugin = await getNativePlugin()
-    if (!plugin) return { enabled: false }
-    try { return await plugin.isAccessibilityServiceEnabled() } catch { return { enabled: false } }
+    if (!plugin) {
+      return {
+        enabled: false,
+        serviceRunning: false,
+        status: 'unavailable',
+        checkedAt: Date.now(),
+      }
+    }
+    try {
+      const result = await plugin.isAccessibilityServiceEnabled()
+      return normalizeAccessibilityServiceStatus(result)
+    } catch (error: any) {
+      return {
+        enabled: false,
+        serviceRunning: false,
+        status: 'unavailable',
+        checkedAt: Date.now(),
+        error: error?.message || 'Unable to read accessibility service status',
+      }
+    }
   },
 
   async openAccessibilitySettings(): Promise<void> {
@@ -446,22 +530,34 @@ export const deepLockPlugin: DeepLockPluginInterface = {
   },
 
   async getDeepLockStatus(): Promise<DeepLockStatus> {
+    const unavailableStatus = (): DeepLockStatus => ({
+      accessibilityEnabled: null,
+      accessibilityStatus: 'unavailable',
+      accessibilityCheckedAt: Date.now(),
+      usageAccessGranted: false,
+      notificationPermissionGranted: true,
+      dndGranted: false,
+      batteryOptimizationIgnored: true,
+      serviceRunning: false,
+      sessionActive: false,
+      sessionState: 'idle',
+      todayFocusMs: 0,
+      todayDistractions: 0,
+      totalFocusMs: 0,
+    })
+
     const plugin = await getNativePlugin()
-    if (!plugin) return {
-      accessibilityEnabled: false, usageAccessGranted: false,
-      notificationPermissionGranted: true,
-      dndGranted: false, batteryOptimizationIgnored: true, serviceRunning: false,
-      sessionActive: false, sessionState: 'idle', todayFocusMs: 0,
-      todayDistractions: 0, totalFocusMs: 0,
+    if (!plugin) return unavailableStatus()
+
+    try {
+      const result = await plugin.getDeepLockStatus()
+      return {
+        ...result,
+        ...normalizeDeepLockAccessibilityStatus(result),
+      }
+    } catch {
+      return unavailableStatus()
     }
-    try { return await plugin.getDeepLockStatus() }
-    catch { return {
-      accessibilityEnabled: false, usageAccessGranted: false,
-      notificationPermissionGranted: true,
-      dndGranted: false, batteryOptimizationIgnored: true, serviceRunning: false,
-      sessionActive: false, sessionState: 'idle', todayFocusMs: 0,
-      todayDistractions: 0, totalFocusMs: 0,
-    }}
   },
 
   async updateAlwaysBlockedList(packages: string[]): Promise<{ success: boolean; error?: string }> {

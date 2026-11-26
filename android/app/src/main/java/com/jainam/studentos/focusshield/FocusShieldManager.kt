@@ -1033,6 +1033,17 @@ class FocusShieldManager(context: Context) {
     }
 
     fun onAccessibilityEvent(event: android.view.accessibility.AccessibilityEvent?) {
+        try {
+            processAccessibilityEvent(event)
+        } catch (error: Exception) {
+            // Accessibility callbacks run on a shared process thread. One
+            // unexpected package-manager or OEM exception must never kill the
+            // service and make Android report it as disabled/crashed.
+            Log.e(TAG, "Unhandled accessibility event failure", error)
+        }
+    }
+
+    private fun processAccessibilityEvent(event: android.view.accessibility.AccessibilityEvent?) {
         if (event == null) return
 
         // The shield observes the system while a focus session is running (or

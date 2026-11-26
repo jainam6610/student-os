@@ -148,15 +148,19 @@ function PermissionCard({ label, description, icon: Icon, granted, onFix }: {
   )
 }
 
-function DiagnosticsRow({ label, healthy }: { label: string; healthy: boolean }) {
+function DiagnosticsRow({ label, healthy }: { label: string; healthy: boolean | null }) {
   return (
     <div className="flex items-center justify-between py-2 px-3 rounded-lg bg-secondary/20">
       <span className="text-sm text-foreground font-mono text-xs">{label}</span>
       <span className={cn(
         'text-xs font-medium px-2 py-0.5 rounded-full font-mono uppercase tracking-wider',
-        healthy ? 'bg-green-500/10 text-green-400' : 'bg-amber-500/10 text-amber-400'
+        healthy === true
+          ? 'bg-green-500/10 text-green-400'
+          : healthy === false
+            ? 'bg-amber-500/10 text-amber-400'
+            : 'bg-secondary text-muted-foreground'
       )}>
-        {healthy ? 'Healthy' : 'Needs Attention'}
+        {healthy === true ? 'Healthy' : healthy === false ? 'Needs Attention' : 'Unknown'}
       </span>
     </div>
   )
@@ -332,8 +336,17 @@ export function DeepLockDashboard() {
       return
     }
 
+    if (status?.accessibilityEnabled == null) {
+      showToast({
+        type: 'error',
+        title: 'Deep Lock status unavailable',
+        description: 'Could not read the Android accessibility state. Try again after reopening the app.',
+      })
+      return
+    }
+
     const missing: string[] = []
-    if (!status?.accessibilityEnabled) missing.push('Accessibility Service')
+    if (status.accessibilityEnabled === false) missing.push('Accessibility Service')
     if (!status?.serviceRunning) missing.push('Focus Shield service (toggle Accessibility off/on)')
     if (!status?.usageAccessGranted) missing.push('Usage Access')
     if (missing.length > 0) {
@@ -930,7 +943,7 @@ export function DeepLockDashboard() {
                     <div className="text-sm text-muted-foreground text-center py-4 font-mono">Checking...</div>
                   ) : (
                     <>
-                      <DiagnosticsRow label="Accessibility Service" healthy={status?.accessibilityEnabled === true} />
+                      <DiagnosticsRow label="Accessibility Service" healthy={status?.accessibilityEnabled ?? null} />
                       <DiagnosticsRow label="Usage Access" healthy={status?.usageAccessGranted === true} />
                       <DiagnosticsRow label="Foreground Service" healthy={status?.serviceRunning === true} />
                       <DiagnosticsRow label="Battery Optimization" healthy={status?.batteryOptimizationIgnored === true} />

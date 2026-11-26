@@ -67,6 +67,7 @@ export function FocusView() {
   const sessionCount = useStore((s) => s.focusSessions?.length ?? 0)
   const setShowAccessibilityDisclosure = useStore((s) => s.setShowAccessibilityDisclosure)
   const accessibilityServiceEnabled = useStore((s) => s.accessibilityServiceEnabled)
+  const accessibilityServiceRunning = useStore((s) => s.accessibilityServiceRunning)
   const deepLockError = useStore((s) => s.deepLockError)
 
   const todayFocusTime = useStore((s) =>
@@ -82,7 +83,14 @@ export function FocusView() {
   )
   const [showBottomSheet, setShowBottomSheet] = useState(false)
   const [justStarted, setJustStarted] = useState(false)
-  const [dismissedAccessibilityWarning, setDismissedAccessibilityWarning] = useState(false)
+  const [dismissedAccessibilityWarningKey, setDismissedAccessibilityWarningKey] = useState<string | null>(null)
+  const accessibilityWarning =
+    accessibilityServiceEnabled === false
+      ? 'disabled'
+      : accessibilityServiceEnabled === true && accessibilityServiceRunning === false
+        ? 'not-running'
+        : null
+  const accessibilityWarningKey = `${accessibilityServiceEnabled ?? 'unknown'}:${accessibilityServiceRunning ?? 'unknown'}`
 
   // Live break stopwatch: ticks only while paused so the countdown stays calm.
   const [, setBreakTick] = useState(0)
@@ -168,8 +176,12 @@ export function FocusView() {
       <main className="relative z-10 flex flex-col items-center justify-center flex-1 px-4 sm:px-5 pt-14 sm:pt-20 lg:pt-24 pb-20 sm:pb-28 lg:pb-32 overflow-y-auto no-scrollbar">
         <FocusBanners
           deepLockError={deepLockError}
-          accessibilityWarning={accessibilityServiceEnabled === false && !dismissedAccessibilityWarning}
-          onDismissAccessibility={() => setDismissedAccessibilityWarning(true)}
+          accessibilityWarning={
+            accessibilityWarning && dismissedAccessibilityWarningKey !== accessibilityWarningKey
+              ? accessibilityWarning
+              : null
+          }
+          onDismissAccessibility={() => setDismissedAccessibilityWarningKey(accessibilityWarningKey)}
           onOpenAccessibilitySettings={() => setShowAccessibilityDisclosure(true)}
         />
 

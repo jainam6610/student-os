@@ -3,9 +3,11 @@
 import { motion, AnimatePresence } from 'framer-motion'
 import { ShieldAlert } from 'lucide-react'
 
+type AccessibilityWarning = 'disabled' | 'not-running'
+
 interface Props {
   deepLockError: string | null
-  accessibilityWarning: boolean
+  accessibilityWarning: AccessibilityWarning | null
   onDismissAccessibility: () => void
   onOpenAccessibilitySettings: () => void
 }
@@ -33,7 +35,9 @@ export function FocusBanners({ deepLockError, accessibilityWarning, onDismissAcc
         >
           <ShieldAlert className="w-5 h-5 shrink-0 text-amber-400" />
           <p className="flex-1 text-xs text-amber-400/90 leading-relaxed">
-            Accessibility is disabled. Deep Lock won&rsquo;t block distractions.
+            {accessibilityWarning === 'not-running'
+              ? 'Focus Shield is enabled but not running. Toggle Accessibility off and on to restore it.'
+              : 'Accessibility is disabled. Deep Lock won\u2019t block distractions.'}
           </p>
           <button
             onClick={onOpenAccessibilitySettings}

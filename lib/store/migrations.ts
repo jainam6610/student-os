@@ -325,6 +325,14 @@ export function migrateStoreState(persistedState: unknown, version: number): any
           state.youtubeStudyMode = false
           if (typeof state.shortFormAllowance !== 'number') state.shortFormAllowance = 1
         }
+        if (version < 29) {
+          // v29: accessibility permission is device state, not app state. A
+          // persisted `false` could survive a service restart and make the UI
+          // claim that an enabled service was off. Always resolve it from
+          // Android after hydration instead.
+          state.accessibilityServiceEnabled = null
+          state.accessibilityServiceRunning = null
+        }
 
         return state
 }

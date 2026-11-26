@@ -16,8 +16,14 @@ export interface ShieldSlice {
   setDeepLockActive: (active: boolean) => void
   deepLockError: string | null
   setDeepLockError: (message: string | null) => void
+  /** Transient device state; resolved from Android and never persisted. */
   accessibilityServiceEnabled: boolean | null
-  setAccessibilityServiceEnabled: (enabled: boolean) => void
+  setAccessibilityServiceEnabled: (enabled: boolean | null) => void
+  /** True only while the native AccessibilityService instance is bound. */
+  accessibilityServiceRunning: boolean | null
+  setAccessibilityServiceRunning: (running: boolean | null) => void
+  /** Updates enabled + bound state atomically to avoid transient UI mismatches. */
+  setAccessibilityServiceStatus: (enabled: boolean | null, running: boolean | null) => void
   showAccessibilityPrompt: boolean
   setShowAccessibilityPrompt: (show: boolean) => void
   showAccessibilityDisclosure: boolean
@@ -125,6 +131,12 @@ export const createShieldSlice = (set: any, _get?: any, _api?: any): ShieldSlice
   setDeepLockError: (message) => set({ deepLockError: message }),
   accessibilityServiceEnabled: null,
   setAccessibilityServiceEnabled: (enabled) => set({ accessibilityServiceEnabled: enabled }),
+  accessibilityServiceRunning: null,
+  setAccessibilityServiceRunning: (running) => set({ accessibilityServiceRunning: running }),
+  setAccessibilityServiceStatus: (enabled, running) => set({
+    accessibilityServiceEnabled: enabled,
+    accessibilityServiceRunning: running,
+  }),
   showAccessibilityPrompt: false,
   setShowAccessibilityPrompt: (show) => set({ showAccessibilityPrompt: show }),
   // Deliberately transient: this controls the one in-app disclosure immediately

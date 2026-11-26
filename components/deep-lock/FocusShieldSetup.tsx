@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useCallback, useRef } from 'react'
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { useStore } from '@/lib/store'
 import { deepLockPlugin } from '@/lib/deep-lock/plugin'
@@ -8,7 +8,7 @@ import { spring } from '../motion'
 import { cn } from '@/lib/utils'
 import { Check, XCircle, Eye, Activity, Bell, Battery, Shield, ArrowRight, Sparkles, Smartphone } from 'lucide-react'
 
-type PermissionStatus = 'granted' | 'missing' | 'recommended' | 'optional'
+type PermissionStatus = 'granted' | 'missing' | 'recommended' | 'optional' | 'unknown'
 
 interface PermissionItem {
   key: string
@@ -16,7 +16,7 @@ interface PermissionItem {
   description: string
   icon: React.ElementType
   importance: 'required' | 'recommended' | 'optional'
-  check: () => Promise<boolean>
+  check: () => Promise<boolean | null>
   openSettings: () => Promise<void>
 }
 
@@ -24,7 +24,7 @@ export function FocusShieldSetup() {
   const showFocusShieldSetup = useStore((s) => s.showFocusShieldSetup)
   const setShowFocusShieldSetup = useStore((s) => s.setShowFocusShieldSetup)
   const setFocusShieldMode = useStore((s) => s.setFocusShieldMode)
-  const setAccessibilityServiceEnabled = useStore((s) => s.setAccessibilityServiceEnabled)
+  const setAccessibilityServiceStatus = useStore((s) => s.setAccessibilityServiceStatus)
   const setShowAccessibilityDisclosure = useStore((s) => s.setShowAccessibilityDisclosure)
 
   const [step, setStep] = useState<'intro' | 'permissions' | 'allowed-apps' | 'complete'>('intro')
@@ -32,16 +32,20 @@ export function FocusShieldSetup() {
   const [polling, setPolling] = useState(false)
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null)
 
-  const items: PermissionItem[] = [
+  const items: PermissionItem[] = useMemo(() => [
     {
       key: 'accessibility',
       label: 'Accessibility Service',
-      description: 'Detects and blocks distracting apps during focus sessions',
+      description: 'Must be enabled and running to detect and block distracting apps',
       icon: Eye,
       importance: 'required',
       check: async () => {
         const result = await deepLockPlugin.isAccessibilityServiceEnabled()
-        return result.enabled
+        // A failed read is unknown, not proof that the service is disabled.
+        // Setup is complete only after Android has bound the exact service.
+        return result.status === 'unavailable'
+          ? null
+          : result.enabled && result.serviceRunning
       },
       openSettings: async () => {
         setShowAccessibilityDisclosure(true)
@@ -95,17 +99,25 @@ export function FocusShieldSetup() {
       },
       openSettings: () => deepLockPlugin.openDndSettings(),
     },
-  ]
+  ], [setShowAccessibilityDisclosure])
 
   const checkAllPermissions = useCallback(async () => {
     const results: Record<string, PermissionStatus> = {}
     for (const item of items) {
       const granted = await item.check()
-      results[item.key] = granted ? 'granted' : item.importance === 'required' ? 'missing' : item.importance === 'recommended' ? 'recommended' : 'optional'
+      results[item.key] = granted === null
+        ? 'unknown'
+        : granted
+          ? 'granted'
+          : item.importance === 'required'
+            ? 'missing'
+            : item.importance === 'recommended'
+              ? 'recommended'
+              : 'optional'
     }
     setPermissions(results)
     return results
-  }, [])
+  }, [items])
 
   useEffect(() => {
     if (showFocusShieldSetup) {
@@ -125,13 +137,13 @@ export function FocusShieldSetup() {
         .filter((i) => i.importance === 'required')
         .every((i) => results[i.key] === 'granted')
       if (allRequiredGranted) {
-        setAccessibilityServiceEnabled(true)
+        setAccessibilityServiceStatus(true, true)
         if (pollRef.current) clearInterval(pollRef.current)
         setPolling(false)
         setStep('complete')
       }
     }, 1500)
-  }, [checkAllPermissions, items, setAccessibilityServiceEnabled])
+  }, [checkAllPermissions, items, setAccessibilityServiceStatus])
 
   const handleOpenSettings = useCallback(async (item: PermissionItem) => {
     // ponytail: only the Accessibility item routes through the disclosure
@@ -249,6 +261,8 @@ export function FocusShieldSetup() {
                         ? 'bg-amber-500/5 border-amber-500/20'
                         : status === 'optional'
                         ? 'bg-card border-border/50'
+                        : status === 'unknown'
+                        ? 'bg-card border-border/50'
                         : 'bg-card border-border'
                     )}
                   >
@@ -266,9 +280,21 @@ export function FocusShieldSetup() {
                         <p className="text-sm font-medium text-foreground">{item.label}</p>
                         <span className={cn(
                           'text-[10px] font-medium px-1.5 py-0.5 rounded-full',
-                          isGranted ? 'bg-green-500/10 text-green-400' : 'bg-amber-500/10 text-amber-400'
+                          isGranted
+                            ? 'bg-green-500/10 text-green-400'
+                            : status === 'unknown'
+                              ? 'bg-secondary text-muted-foreground'
+                              : 'bg-amber-500/10 text-amber-400'
                         )}>
-                          {isGranted ? 'Granted' : status === 'missing' ? 'Required' : status === 'recommended' ? 'Recommended' : 'Optional'}
+                          {isGranted
+                            ? 'Granted'
+                            : status === 'missing'
+                              ? 'Required'
+                              : status === 'recommended'
+                                ? 'Recommended'
+                                : status === 'optional'
+                                  ? 'Optional'
+                                  : 'Unknown'}
                         </span>
                       </div>
                       <p className="text-xs text-muted-foreground">{item.description}</p>
@@ -278,7 +304,7 @@ export function FocusShieldSetup() {
                         onClick={() => handleOpenSettings(item)}
                         className="px-3 py-1.5 rounded-lg bg-primary/10 text-primary text-xs font-medium hover:bg-primary/20 transition-colors shrink-0"
                       >
-                        Enable
+                        {status === 'unknown' ? 'Open' : 'Enable'}
                       </button>
                     )}
                     {!isGranted && polling && (
