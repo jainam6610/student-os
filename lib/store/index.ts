@@ -115,7 +115,6 @@ export const useStore = create<StudentOSState>()(
         compactMode: state.compactMode,
         habitSettings: state.habitSettings,
         achievements: state.achievements,
-        distractions: state.distractions,
         whitelistedApps: state.whitelistedApps,
         breakBlockingEnabled: state.breakBlockingEnabled,
         blockShorts: state.blockShorts,
@@ -242,6 +241,12 @@ export type {
   Task, Habit, FocusSession,
   PlannerReminder, PlannerTaskHistoryEntry, StudyEvent, PlannerSettings,
   UserProgress, TimerSettings, OnboardingProfile,
-  FocusShieldMode, DistractionRecord,
+  FocusShieldMode,
 } from './types'
+export type {
+  DistractionAppStat,
+  DistractionHourStat,
+  DistractionLedger,
+  DistractionLedgerEntry,
+} from '../deep-lock/ledger'
 export { exportBackup, importBackup, validateSessions, repairFocusSessions } from './storage'

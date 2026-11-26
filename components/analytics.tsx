@@ -1,7 +1,7 @@
 'use client'
 
 import { useMemo, memo, useState, useEffect, useDeferredValue } from 'react'
-import { motion } from 'framer-motion'
+import { motion, AnimatePresence } from 'framer-motion'
 import { useStore } from '@/lib/store'
 import { staggerContainer, staggerItem } from './motion'
 import { Card } from './ui/glass-card'
@@ -30,8 +30,18 @@ import {
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { getTopperBenchmark, getTopperTips } from '@/lib/topper-benchmark'
+import { ScreenTimeSection } from '@/components/analytics/screen-time-section'
+import { ConnectedDistractionLedgerSection } from '@/components/analytics/distraction-ledger-section'
 
 const CHART_COLORS = ['var(--chart-1)', 'var(--chart-2)', 'var(--chart-3)', 'var(--chart-4)', 'var(--chart-5)']
+
+const TABS = [
+  { id: 'study', label: 'Study' },
+  { id: 'distraction', label: 'Distraction' },
+  { id: 'overall', label: 'Overall' },
+] as const
+
+type AnalyticsTab = (typeof TABS)[number]['id']
 const SUBJECT_KEYWORDS: Record<string, string> = {
   physics: 'Physics', mathematics: 'Mathematics', math: 'Mathematics',
   chemistry: 'Chemistry', biology: 'Biology', english: 'English',
@@ -50,7 +60,6 @@ export function Analytics() {
   const habits = useStore((s) => s.habits)
   const focusSessions = useStore((s) => s.focusSessions)
   const events = useStore((s) => s.events)
-  const distractions = useStore((s) => s.distractions)
   const initialAnalyticsRange = useStore((s) => s.initialAnalyticsRange)
   const setInitialAnalyticsRange = useStore((s) => s.setInitialAnalyticsRange)
   // Use requestIdleCallback via useDeferredRender for chart data
@@ -58,6 +67,7 @@ export function Analytics() {
 
   const [range, setRange] = useState<AnalyticsRange>(() => isAnalyticsRange(initialAnalyticsRange) ? initialAnalyticsRange : '30d')
   const [comparePrev, setComparePrev] = useState(false)
+  const [tab, setTab] = useState<AnalyticsTab>('study')
   const deferredRange = useDeferredValue(range)
 
   useEffect(() => {
@@ -307,6 +317,30 @@ export function Analytics() {
         <AnalyticsStat icon={<Flame className="w-4 h-4" />} label="Best streak" value={`${stats.bestStreak} days`} />
       </motion.div>
 
+      <motion.div variants={staggerItem} className="flex justify-center sm:justify-start">
+        <div className="inline-flex w-full rounded-2xl bg-secondary p-1 sm:w-auto" role="tablist" aria-label="Analytics sections">
+          {TABS.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={tab === t.id}
+              onClick={() => setTab(t.id)}
+              className={cn(
+                'flex-1 min-h-[44px] rounded-xl px-3.5 text-xs font-medium transition-colors sm:flex-none sm:px-4',
+                tab === t.id ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
+              )}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+      </motion.div>
+
+      <AnimatePresence mode="wait" initial={false}>
+      <motion.div key={tab} variants={staggerContainer} initial="initial" animate="animate" exit={{ opacity: 0, transition: { duration: 0.15 } }} className="space-y-4 sm:space-y-5">
+        {tab === 'study' && (<>
+
       <motion.div variants={staggerItem}>
         <Card className="p-4 sm:p-5">
           <div className="flex items-center justify-between mb-3 sm:mb-4">
@@ -534,6 +568,19 @@ export function Analytics() {
         </motion.div>
       )}
 
+        {/* Academic Analytics */}
+        <AcademicAnalyticsSection focusSessions={focusSessions} tasks={tasks} habits={habits} />
+        </>)}
+
+        {tab === 'distraction' && (<>
+        {/* Distraction analytics — read from the native database */}
+        <ConnectedDistractionLedgerSection />
+        <motion.div variants={staggerItem}>
+          <ScreenTimeSection />
+        </motion.div>
+        </>)}
+
+        {tab === 'overall' && (<>
       <motion.div variants={staggerItem}>
         <Card className="p-4 sm:p-5">
             <h3 className="text-xs sm:text-sm font-medium text-foreground mb-3 sm:mb-4 flex items-center gap-2">
@@ -653,53 +700,6 @@ export function Analytics() {
         </motion.div>
       )}
 
-      {/* Distraction Analytics */}
-      {distractions.length > 0 && (
-        <motion.div variants={staggerItem}>
-          <Card className="p-4 sm:p-5">
-            <h3 className="text-xs sm:text-sm font-medium text-foreground mb-3 sm:mb-4 flex items-center gap-2">
-              <ShieldAlert className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-destructive" />
-              Distractions
-            </h3>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3">
-              <div className="p-3 rounded-xl bg-destructive/5 border border-destructive/10">
-                <p className="text-lg sm:text-xl font-bold text-foreground">{distractions.length}</p>
-                <p className="text-[10px] text-muted-foreground">Total distractions</p>
-              </div>
-              <div className="p-3 rounded-xl bg-destructive/5 border border-destructive/10">
-                <p className="text-lg sm:text-xl font-bold text-foreground">
-                  {new Set(distractions.map((d) => d.sessionId)).size}
-                </p>
-                <p className="text-[10px] text-muted-foreground">Sessions affected</p>
-              </div>
-              <div className="p-3 rounded-xl bg-destructive/5 border border-destructive/10">
-                <p className="text-lg sm:text-xl font-bold text-foreground">
-                  {new Set(distractions.map((d) => d.appName || d.packageName)).size}
-                </p>
-                <p className="text-[10px] text-muted-foreground">Blocked apps</p>
-              </div>
-              <div className="p-3 rounded-xl bg-destructive/5 border border-destructive/10">
-                <p className="text-lg sm:text-xl font-bold text-foreground">
-                  {distractions.filter((d) => d.timestamp > Date.now() - 7 * 86400000).length}
-                </p>
-                <p className="text-[10px] text-muted-foreground">This week</p>
-              </div>
-            </div>
-            {distractions.length > 0 && (
-              <div className="mt-3 pt-3 border-t border-border">
-                <div className="flex flex-wrap gap-1.5">
-                  {[...new Set(distractions.map((d) => d.appName || d.packageName))].slice(0, 6).map((app) => (
-                    <span key={app} className="px-2 py-0.5 rounded-md bg-destructive/10 text-destructive text-[10px] font-medium">
-                      {app}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            )}
-          </Card>
-        </motion.div>
-      )}
-
       {comparePrev && prevStats && focusTrend !== 0 && (
         <motion.div variants={staggerItem}>
           <div className={cn(
@@ -726,9 +726,9 @@ export function Analytics() {
         </motion.div>
       )}
 
-      {/* Academic Analytics */}
-      <AcademicAnalyticsSection focusSessions={focusSessions} tasks={tasks} habits={habits} />
-
+        </>)}
+      </motion.div>
+      </AnimatePresence>
     </motion.div>
   )
 }

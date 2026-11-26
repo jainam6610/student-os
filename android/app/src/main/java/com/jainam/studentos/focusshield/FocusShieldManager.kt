@@ -15,6 +15,8 @@ import com.jainam.studentos.focusshield.data.datastore.FocusPreferences
 import com.jainam.studentos.focusshield.feature.blocking.BlockingEngine
 import com.jainam.studentos.focusshield.feature.blocking.BlockingMode
 import com.jainam.studentos.focusshield.feature.blocking.BlockingRules
+import com.jainam.studentos.focusshield.feature.blocking.DistractionLedgerSnapshot
+import com.jainam.studentos.focusshield.feature.blocking.DistractionTracker
 import com.jainam.studentos.focusshield.feature.blocking.EssentialSystemLayer
 import com.jainam.studentos.focusshield.feature.blocking.ShortFormGuard
 import com.jainam.studentos.focusshield.feature.blocking.ShortFormRules
@@ -1789,6 +1791,21 @@ class FocusShieldManager(context: Context) {
 
     fun isSessionActive(): Boolean = focusSessionManager.status.value.state == FocusSessionState.ACTIVE
 
+    /**
+     * The id of the session a blocked-app attempt belongs to.
+     *
+     * Returns null when no session is running, which is the honest answer:
+     * the attempt happened outside a focus session and must not be attributed
+     * to one.
+     */
+    fun getCurrentSessionId(): String? {
+        return try {
+            focusSessionManager.status.value.sessionId?.takeIf { it.isNotBlank() }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
     fun getActiveState(): String = when (focusSessionManager.status.value.state) {
         FocusSessionState.INACTIVE -> "idle"
         FocusSessionState.ACTIVE -> "active"
@@ -1976,6 +1993,26 @@ class FocusShieldManager(context: Context) {
 
     fun getTodayDistractions(): Int {
         return cachedTodayDistractions
+    }
+
+    /**
+     * Reads the distraction ledger from the database.
+     *
+     * The database is the only place blocked-app attempts are recorded, so the
+     * UI reads the history from here instead of keeping a second copy in web
+     * storage. The read happens off the main thread and the result is handed
+     * back on the callback thread the caller supplies.
+     */
+    fun getDistractionLedger(limit: Int?, onResult: (DistractionLedgerSnapshot?) -> Unit) {
+        scope.launch {
+            var snapshot: DistractionLedgerSnapshot? = null
+            try {
+                snapshot = DistractionTracker(distractionDao).getLedger(limit)
+            } catch (e: Exception) {
+                Log.e(TAG, "getDistractionLedger failed", e)
+            }
+            onResult(snapshot)
+        }
     }
 
     private fun refreshTodayDistractions() {

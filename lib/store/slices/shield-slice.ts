@@ -1,5 +1,7 @@
-import type { FocusShieldMode, DistractionRecord } from '../types'
+import type { FocusShieldMode } from '../types'
 import type { MotivationCategory } from '../../motivation/messages'
+import type { DistractionLedger } from '../../deep-lock/ledger'
+import { emptyDistractionLedger } from '../../deep-lock/ledger'
 import { normalizeDomain, normalizeDomainList } from '../../deep-lock/websites'
 
 export type AppBlockMode = 'allow' | 'default' | 'focus' | 'always'
@@ -7,8 +9,15 @@ export type AppBlockMode = 'allow' | 'default' | 'focus' | 'always'
 export interface ShieldSlice {
   focusShieldMode: FocusShieldMode
   setFocusShieldMode: (mode: FocusShieldMode) => void
-  distractions: DistractionRecord[]
-  addDistraction: (record: DistractionRecord) => void
+  /**
+   * The blocked-app ledger, mirrored from the native database.
+   *
+   * The database is the single source of truth — this is a read-only cache for
+   * rendering, never a persisted copy. `available: false` means the ledger
+   * could not be read, which is different from "there were no distractions".
+   */
+  distractionLedger: DistractionLedger
+  setDistractionLedger: (ledger: DistractionLedger) => void
   whitelistedApps: string[]
   addWhitelistedApp: (packageName: string) => void
   removeWhitelistedApp: (packageName: string) => void
@@ -102,8 +111,11 @@ export const createShieldSlice = (set: any, _get?: any, _api?: any): ShieldSlice
   setFocusShieldMode: (mode) => {
     if (['normal', 'deep-lock'].includes(mode)) set({ focusShieldMode: mode as FocusShieldMode })
   },
-  distractions: [],
-  addDistraction: (record) => set((state: any) => ({ distractions: [...state.distractions, record] })),
+  // Transient: the ledger is read from the native database on demand and is
+  // never persisted. Persisting a second copy let it drift out of sync with
+  // the database that actually records the attempts.
+  distractionLedger: emptyDistractionLedger(),
+  setDistractionLedger: (ledger) => set({ distractionLedger: ledger }),
   whitelistedApps: [],
   addWhitelistedApp: (packageName) => set((state: any) => {
     // Deny wins: an app the user explicitly blocked can never be whitelisted.

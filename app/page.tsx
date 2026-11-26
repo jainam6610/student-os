@@ -22,7 +22,10 @@ import { syncShieldSettingsToNative } from '@/lib/deep-lock/shield-sync'
 import { vibrate } from '@/lib/notifications'
 import { App } from '@capacitor/app'
 import { refreshAlarmsAfterPermissionChange } from '@/lib/scheduling'
+import { consumePendingWidgetNavigation, flushWidgetSync } from '@/lib/widget-sync'
+import { useKeyboardViewport } from '@/hooks/use-keyboard-viewport'
 import { useAccessibilityServiceStatus } from '@/hooks/use-accessibility-service-status'
+import { useDistractionLedger } from '@/hooks/use-distraction-ledger'
 
 const Dashboard = lazy(() => import('@/components/dashboard').then(m => ({ default: m.Dashboard })))
 const FocusView = lazy(() => import('@/Focus/components/FocusView').then(m => ({ default: m.FocusView })))
@@ -130,9 +133,17 @@ export default function StudentOS() {
   const setSidebarOpen = useStore((s) => s.setSidebarOpen)
   const handleOpenSidebar = useCallback(() => setSidebarOpen(true), [setSidebarOpen])
 
+  // Keep focused inputs visible above the Android keyboard and publish its
+  // height as the --kb-inset CSS variable for sheets and fixed layouts.
+  useKeyboardViewport()
+
   // Resolve Android's accessibility state from the device instead of restoring
   // a stale permission value from local storage.
   useAccessibilityServiceStatus()
+
+  // Mirror the blocked-app ledger from the native database. The database is
+  // the only place attempts are recorded, so the UI never keeps its own copy.
+  useDistractionLedger()
 
   // Initialize focus service and wire completion to Zustand store
   useEffect(() => {
@@ -157,14 +168,18 @@ export default function StudentOS() {
         pauseMinutes: Math.round(session.pausedDuration / 60),
         distractions: 0,
       })
+      // Push the new totals to the home-screen widget immediately — the
+      // debounced sync may never fire if the app is backgrounded right after.
+      flushWidgetSync()
     }
     return () => { focusService.onComplete = null }
   }, [])
 
-  // Defer intro detection to avoid blocking first paint
+  // Resolve the persisted onboarding gate after the first client mount
   useEffect(() => {
     setMounted(true)
     const wasOnboarded = checkOnboardingComplete()
+    setShowOnboarding(!wasOnboarded)
     setShowIntro(wasOnboarded)
   }, [])
 
@@ -222,6 +237,59 @@ export default function StudentOS() {
     }
   }, [setActiveView])
 
+  // Home-screen widget / native intent navigation. The native side buffers the
+  // requested target, so a cold start — where `window.__navigateTo` does not
+  // exist yet — no longer silently drops the tap.
+  useEffect(() => {
+    let disposed = false
+
+    const applyTarget = (target: string | null) => {
+      if (!target) return
+      if (target === 'quick-task') {
+        try {
+          localStorage.setItem('student-os-open-quick-task', '1')
+        } catch {
+          /* storage can be unavailable */
+        }
+        setActiveView('tasks')
+        window.dispatchEvent(new Event('student-os:quick-task'))
+        return
+      }
+      if (!isValidView(target)) return
+      setActiveView(target)
+      if (target === 'focus') window.dispatchEvent(new CustomEvent('app-foreground'))
+    }
+
+    const consume = async () => {
+      const target = await consumePendingWidgetNavigation()
+      if (!disposed) applyTarget(target)
+    }
+
+    void consume()
+
+    const onHidden = () => {
+      if (document.visibilityState === 'hidden') flushWidgetSync()
+    }
+    document.addEventListener('visibilitychange', onHidden)
+
+    let listener: { remove: () => Promise<void> } | undefined
+    void App.addListener('appStateChange', ({ isActive }) => {
+      if (isActive) void consume()
+      else flushWidgetSync()
+    })
+      .then((handle) => {
+        if (disposed) void handle.remove()
+        else listener = handle
+      })
+      .catch(() => {})
+
+    return () => {
+      disposed = true
+      document.removeEventListener('visibilitychange', onHidden)
+      void listener?.remove()
+    }
+  }, [setActiveView])
+
   // Warn before closing tab with active focus session
   useEffect(() => {
     const handler = (e: BeforeUnloadEvent) => {
@@ -254,6 +322,7 @@ export default function StudentOS() {
       setShowOnboarding(!nowComplete)
       wasOnboardingRef.current = !nowComplete
       if (wasOnboarding && nowComplete) {
+        // Setup just finished — play the intro before revealing the app.
         setShowIntro(true)
       }
     }
@@ -348,6 +417,7 @@ export default function StudentOS() {
     }
   }, [])
 
+  // Show nothing on first paint — avoid flash, then decide what to show
   const handleIntroComplete = useCallback(() => {
     setShowIntro(false)
     if (onboardingComplete) {
@@ -359,7 +429,6 @@ export default function StudentOS() {
     setShowLaunchIntro(false)
   }, [])
 
-  // Show nothing on first paint — avoid flash, then decide what to show
   const shouldRender = mounted && showIntro !== null
   if (!shouldRender) return null
 
@@ -383,9 +452,6 @@ export default function StudentOS() {
     return (
       <motion.div
         key="onboarding"
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
       >
         <WelcomeScreen />
       </motion.div>
@@ -396,9 +462,6 @@ export default function StudentOS() {
     <HomeErrorBoundary>
       <motion.div
         key="app"
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
       >
         <RootErrorBoundary>
           <ChunkErrorBoundary>

@@ -21,6 +21,8 @@ import androidx.core.app.ActivityCompat;
 import com.jainam.studentos.focusshield.FocusShieldBridge;
 import com.jainam.studentos.focusshield.FocusShieldManager;
 import com.jainam.studentos.focusshield.data.AppDatabase;
+import com.jainam.studentos.focusshield.feature.blocking.DistractionLedger;
+import com.jainam.studentos.focusshield.feature.blocking.DistractionLedgerSnapshot;
 import com.jainam.studentos.alarm.AlarmScheduler;
 
 import android.os.Handler;
@@ -62,11 +64,19 @@ public class DeepLockPlugin extends Plugin {
                 }
 
                 @Override
-                public void onBlockedAppAttempt(String packageName, String appName) {
+                public void onBlockedAppAttempt(String packageName, String appName, long timestamp) {
                     JSObject data = new JSObject();
                     data.put("packageName", packageName != null ? packageName : "");
                     data.put("appName", appName != null ? appName : "");
-                    data.put("timestamp", System.currentTimeMillis());
+                    // The native timestamp is forwarded instead of re-stamped so
+                    // the event and the database row describe the same instant.
+                    data.put("timestamp", timestamp);
+                    // The event is a cache-invalidation signal: the database
+                    // holds the authoritative record. The session id lets JS
+                    // tell "blocked during this session" from a stray attempt.
+                    FocusShieldManager fsm = getFocusShield();
+                    String sessionId = fsm != null ? fsm.getCurrentSessionId() : null;
+                    data.put("sessionId", sessionId != null ? sessionId : "");
                     notifyListeners(EVENT_BLOCKED_APP_ATTEMPT, data, false);
                 }
 
@@ -1389,6 +1399,107 @@ public class DeepLockPlugin extends Plugin {
         Log.d(TAG, "exiting getDeepLockStatus");
     }
 
+    /**
+     * The distraction ledger: blocked-app attempts read from the database.
+     *
+     * The Room database is the single source of truth for blocked-app
+     * attempts. This method exposes a bounded window of rows plus all-time
+     * counters, so the UI reads the history from the database instead of
+     * keeping a second copy in web storage that could drift out of sync.
+     *
+     * The read happens off the main thread and the call is resolved on the
+     * thread the callback arrives on, so a slow database can never block the
+     * bridge.
+     */
+    @PluginMethod
+    public void getDistractionLedger(PluginCall call) {
+        Log.d(TAG, "entering getDistractionLedger");
+        FocusShieldManager fsm = getFocusShield();
+        if (fsm == null) {
+            call.resolve(buildEmptyLedger(false));
+            Log.w(TAG, "getDistractionLedger — FocusShieldManager is null");
+            return;
+        }
+        Integer limit = call.getInt("limit", null);
+        fsm.getDistractionLedger(limit, snapshot -> {
+            if (snapshot == null) {
+                call.resolve(buildEmptyLedger(false));
+                Log.w(TAG, "getDistractionLedger — ledger unavailable");
+                return kotlin.Unit.INSTANCE;
+            }
+            call.resolve(buildLedgerResult(snapshot));
+            Log.d(TAG, "exiting getDistractionLedger — entries=" + snapshot.getEntries().size());
+            return kotlin.Unit.INSTANCE;
+        });
+    }
+
+    /** A ledger payload with no rows, used when the database cannot be read. */
+    private JSObject buildEmptyLedger(boolean available) {
+        JSObject result = new JSObject();
+        result.put("available", available);
+        result.put("entries", new JSArray());
+        result.put("total", 0);
+        result.put("today", 0);
+        result.put("week", 0);
+        result.put("bypasses", 0);
+        result.put("sessionsAffected", 0);
+        result.put("uniqueApps", 0);
+        result.put("topApps", new JSArray());
+        result.put("byHour", new JSArray());
+        return result;
+    }
+
+    /** Converts a database snapshot into the bridge payload. */
+    private JSObject buildLedgerResult(DistractionLedgerSnapshot snapshot) {
+        JSObject result = new JSObject();
+        result.put("available", true);
+
+        JSArray entries = new JSArray();
+        for (DistractionLedger.Entry entry : snapshot.getEntries()) {
+            JSObject item = new JSObject();
+            item.put("id", entry.getId());
+            item.put("packageName", entry.getPackageName());
+            item.put("appName", entry.getAppName());
+            item.put("timestamp", entry.getTimestamp());
+            item.put("sessionId", entry.getSessionId() != null ? entry.getSessionId() : "");
+            item.put("attempts", entry.getAttempts());
+            item.put("continueAnywayUsed", entry.getContinueAnywayUsed());
+            item.put("blockingMode", entry.getBlockingMode());
+            item.put("timeRemainingSeconds", entry.getTimeRemainingSeconds());
+            entries.put(item);
+        }
+        result.put("entries", entries);
+
+        result.put("total", snapshot.getTotal());
+        result.put("today", snapshot.getToday());
+        result.put("week", snapshot.getWeek());
+        result.put("bypasses", snapshot.getBypasses());
+        result.put("sessionsAffected", snapshot.getSessionsAffected());
+        result.put("uniqueApps", snapshot.getUniqueApps());
+
+        JSArray topApps = new JSArray();
+        for (DistractionLedger.AppStat stat : snapshot.getTopApps()) {
+            JSObject item = new JSObject();
+            item.put("packageName", stat.getPackageName());
+            item.put("appName", stat.getAppName());
+            item.put("count", stat.getCount());
+            item.put("continueCount", stat.getContinueCount());
+            topApps.put(item);
+        }
+        result.put("topApps", topApps);
+
+        JSArray byHour = new JSArray();
+        for (DistractionLedger.HourStat stat : snapshot.getByHour()) {
+            JSObject item = new JSObject();
+            item.put("hour", stat.getHour());
+            item.put("count", stat.getCount());
+            byHour.put(item);
+        }
+        result.put("byHour", byHour);
+
+        return result;
+    }
+
     @PluginMethod
     public void isServiceRunning(PluginCall call) {
         Log.d(TAG, "entering isServiceRunning");
@@ -1409,6 +1520,108 @@ public class DeepLockPlugin extends Plugin {
         result.put("granted", granted);
         call.resolve(result);
         Log.d(TAG, "exiting isUsageAccessGranted");
+    }
+
+    /** Returns local, on-device UsageStats aggregates for the recent 14 days. */
+    @PluginMethod
+    public void getScreenTimeUsage(PluginCall call) {
+        Context context = getContext();
+        if (!isUsageAccessGrantedInternal(context)) {
+            JSObject denied = new JSObject();
+            denied.put("granted", false);
+            denied.put("days", new JSArray());
+            denied.put("apps", new JSArray());
+            call.resolve(denied);
+            return;
+        }
+        try {
+            java.util.Calendar today = java.util.Calendar.getInstance();
+            today.set(java.util.Calendar.HOUR_OF_DAY, 0);
+            today.set(java.util.Calendar.MINUTE, 0);
+            today.set(java.util.Calendar.SECOND, 0);
+            today.set(java.util.Calendar.MILLISECOND, 0);
+            long todayStart = today.getTimeInMillis();
+            java.util.Calendar start = (java.util.Calendar) today.clone();
+            start.add(java.util.Calendar.DAY_OF_YEAR, -13);
+            long startMillis = start.getTimeInMillis();
+            long now = System.currentTimeMillis();
+            android.app.usage.UsageStatsManager manager = (android.app.usage.UsageStatsManager)
+                    context.getSystemService(Context.USAGE_STATS_SERVICE);
+            List<android.app.usage.UsageStats> usage = manager == null ? null : manager.queryUsageStats(
+                    android.app.usage.UsageStatsManager.INTERVAL_DAILY, startMillis, now);
+
+            java.text.SimpleDateFormat dateFormat = new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US);
+            dateFormat.setTimeZone(java.util.TimeZone.getDefault());
+            java.util.Map<String, Long> dayTotals = new java.util.LinkedHashMap<>();
+            java.util.Map<String, java.util.Map<String, Long>> appDaily = new java.util.HashMap<>();
+            java.util.Calendar cursor = (java.util.Calendar) start.clone();
+            while (cursor.getTimeInMillis() <= todayStart) {
+                dayTotals.put(dateFormat.format(cursor.getTime()), 0L);
+                cursor.add(java.util.Calendar.DAY_OF_YEAR, 1);
+            }
+            if (usage != null) {
+                for (android.app.usage.UsageStats stat : usage) {
+                    String packageName = stat.getPackageName();
+                    if (packageName == null || packageName.equals(context.getPackageName())) continue;
+                    long duration = Math.max(0, stat.getTotalTimeInForeground());
+                    if (duration == 0) continue;
+                    long begin = Math.max(startMillis, stat.getFirstTimeStamp());
+                    String day = dateFormat.format(new java.util.Date(begin));
+                    if (dayTotals.containsKey(day)) dayTotals.put(day, dayTotals.get(day) + duration);
+                    java.util.Map<String, Long> totalsByDay = appDaily.get(packageName);
+                    if (totalsByDay == null) {
+                        totalsByDay = new java.util.HashMap<>();
+                        appDaily.put(packageName, totalsByDay);
+                    }
+                    totalsByDay.put(day, totalsByDay.containsKey(day) ? totalsByDay.get(day) + duration : duration);
+                }
+            }
+
+            JSArray days = new JSArray();
+            for (java.util.Map.Entry<String, Long> entry : dayTotals.entrySet()) {
+                JSObject item = new JSObject();
+                item.put("date", entry.getKey());
+                item.put("screenTimeMs", entry.getValue());
+                days.put(item);
+            }
+            JSArray apps = new JSArray();
+            for (java.util.Map.Entry<String, java.util.Map<String, Long>> entry : appDaily.entrySet()) {
+                String label = entry.getKey();
+                try {
+                    android.content.pm.ApplicationInfo info = context.getPackageManager().getApplicationInfo(entry.getKey(), 0);
+                    label = context.getPackageManager().getApplicationLabel(info).toString();
+                } catch (Exception ignored) { }
+                JSObject item = new JSObject();
+                item.put("packageName", entry.getKey());
+                item.put("appName", label);
+                long todayMs = entry.getValue().containsKey(dateFormat.format(new java.util.Date(todayStart)))
+                        ? entry.getValue().get(dateFormat.format(new java.util.Date(todayStart))) : 0;
+                long weekMs = 0;
+                long previousWeekMs = 0;
+                java.util.Calendar appDay = (java.util.Calendar) today.clone();
+                for (int offset = 0; offset < 7; offset++) {
+                    String key = dateFormat.format(appDay.getTime());
+                    weekMs += entry.getValue().containsKey(key) ? entry.getValue().get(key) : 0;
+                    appDay.add(java.util.Calendar.DAY_OF_YEAR, -1);
+                }
+                for (int offset = 0; offset < 7; offset++) {
+                    String key = dateFormat.format(appDay.getTime());
+                    previousWeekMs += entry.getValue().containsKey(key) ? entry.getValue().get(key) : 0;
+                    appDay.add(java.util.Calendar.DAY_OF_YEAR, -1);
+                }
+                item.put("todayMs", todayMs);
+                item.put("weekMs", weekMs);
+                item.put("previousWeekMs", previousWeekMs);
+                apps.put(item);
+            }
+            JSObject result = new JSObject();
+            result.put("granted", true);
+            result.put("days", days);
+            result.put("apps", apps);
+            call.resolve(result);
+        } catch (Exception error) {
+            call.reject("Unable to read screen time usage", error);
+        }
     }
 
     /**

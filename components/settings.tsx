@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback, useRef } from 'react'
 import { Capacitor } from '@capacitor/core'
 import { motion, AnimatePresence } from 'framer-motion'
 import { useStore } from '@/lib/store'
+import { clearWidgetData } from '@/lib/widget-sync'
 import { staggerContainer, staggerItem, spring } from './motion'
 import { Card } from './ui/glass-card'
 import { Button } from './ui/button'
@@ -110,7 +111,7 @@ export function Settings() {
   const setAvatar = useStore((s) => s.setAvatar)
   const focusShieldMode = useStore((s) => s.focusShieldMode)
   const setFocusShieldMode = useStore((s) => s.setFocusShieldMode)
-  const distractions = useStore((s) => s.distractions)
+  const distractionLedger = useStore((s) => s.distractionLedger)
   const whitelistedApps = useStore((s) => s.whitelistedApps)
   const deepLockActive = useStore((s) => s.deepLockActive)
   const [showWhitelistEditor, setShowWhitelistEditor] = useState(false)
@@ -143,6 +144,10 @@ export function Settings() {
   const setActiveView = useStore((s) => s.setActiveView)
   const examDate = useStore((s) => s.examDate)
   const setExamDate = useStore((s) => s.setExamDate)
+  const exams = useStore((s) => s.exams)
+  const addExam = useStore((s) => s.addExam)
+  const updateExam = useStore((s) => s.updateExam)
+  const deleteExam = useStore((s) => s.deleteExam)
   const syllabus = useStore((s) => s.syllabus)
   const setSyllabus = useStore((s) => s.setSyllabus)
   const [showImportModal, setShowImportModal] = useState(false)
@@ -272,6 +277,8 @@ export function Settings() {
         if (!native.success) throw new Error(native.error || 'Could not clear Android data')
       }
       await clearAmbientTracks()
+      await clearWidgetData()
+      localStorage.removeItem('student-os-setup-draft-v1')
       for (const key of ['student-os-storage-v3', 'student-os-storage', 'student-os-storage-v2']) {
         localStorage.removeItem(key)
       }
@@ -426,18 +433,24 @@ export function Settings() {
               Manage
             </button>
           </div>
-          {distractions.length > 0 && (
+          {distractionLedger.available && distractionLedger.total > 0 && (
             <div className="flex items-center justify-between pt-2 border-t border-border">
               <div className="flex items-center gap-2">
                 <AlertTriangle className="w-4 h-4 text-destructive" />
                 <div>
                   <p className="text-sm font-medium text-foreground">Distractions</p>
-                  <p className="text-xs text-muted-foreground">{distractions.length} recorded</p>
+                  <p className="text-xs text-muted-foreground">{distractionLedger.total} recorded</p>
                 </div>
               </div>
               <span className="text-xs text-muted-foreground">
-                {distractions.filter((d) => d.timestamp > Date.now() - 7 * 86400000).length} this week
+                {distractionLedger.week} this week
               </span>
+            </div>
+          )}
+          {!distractionLedger.available && (
+            <div className="flex items-center gap-2 pt-2 border-t border-border text-xs text-muted-foreground">
+              <AlertTriangle className="w-4 h-4" />
+              Distraction ledger unavailable on this device
             </div>
           )}
           {deepLockActive && (
@@ -477,7 +490,7 @@ export function Settings() {
       <SettingsSection title="Exam & Syllabus" icon={GraduationCap}>
         <Card className="p-0 overflow-hidden">
           <SettingRow icon={<Calendar className="w-4 h-4" />} title="Exam date" description={examDate ? format(examDate, 'MMM d, yyyy') : 'Not set'} onClick={() => {}}>
-            <input type="date" value={examDate ? format(examDate, 'yyyy-MM-dd') : ''} onChange={(e) => setExamDate(e.target.value ? new Date(e.target.value) : null)}
+            <input type="date" value={examDate ? format(examDate, 'yyyy-MM-dd') : ''} onChange={(e) => { const value = e.target.value; const date = value ? new Date(value + 'T12:00:00') : null; setExamDate(date); const current = exams.find((exam) => exam.isPinned) ?? exams[0]; if (!date) { if (current) deleteExam(current.id); return }; if (current) updateExam(current.id, { date, isPinned: true }); else addExam({ title: academicGoal || 'Exam', subject: academicGoal || 'Exam', date, time: '00:00', maxMarks: 100, preparationStatus: 'not-started', difficulty: 'medium', isPinned: true }) }}
               min={new Date().toISOString().split('T')[0]}
               className="bg-secondary/50 rounded-lg px-2 py-1 text-xs text-foreground border border-border [color-scheme:dark]" />
           </SettingRow>

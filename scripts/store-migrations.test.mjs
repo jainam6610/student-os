@@ -6,6 +6,11 @@ import {
   normalizeAccessibilityServiceStatus,
   normalizeDeepLockAccessibilityStatus,
 } from '../lib/deep-lock/plugin.ts'
+import {
+  emptyDistractionLedger,
+  normalizeDistractionLedger,
+  normalizeLedgerEntry,
+} from '../lib/deep-lock/ledger.ts'
 
 const initialState = useStore.getInitialState()
 const persistedFields = Object.keys(useStore.persist.getOptions().partialize(initialState))
@@ -17,6 +22,14 @@ assert.ok(
 assert.ok(
   !persistedFields.includes('accessibilityServiceRunning'),
   'accessibility service runtime state is device state and must not be persisted',
+)
+assert.ok(
+  !persistedFields.includes('distractions'),
+  'the distraction ledger lives in the native database and must not be persisted twice',
+)
+assert.ok(
+  !persistedFields.includes('distractionLedger'),
+  'the mirrored ledger is a cache of the native database and must not be persisted',
 )
 
 const fixtures = [
@@ -144,4 +157,95 @@ test('an unavailable accessibility read remains unknown instead of disabled', ()
   })
   assert.equal(aggregate.accessibilityStatus, 'unavailable')
   assert.equal(aggregate.accessibilityEnabled, null)
+})
+
+test('v30 drops the stale persisted distraction array', () => {
+  // The persisted array was never written to — no caller existed — so it only
+  // ever held an empty list. The ledger now comes from the native database.
+  const migrated = migrateStoreState(
+    {
+      distractions: [
+        { id: 'old', sessionId: 's', packageName: 'com.example', appName: 'Example', timestamp: 1, resolved: false, duration: 0 },
+      ],
+      focusShieldMode: 'deep-lock',
+    },
+    29,
+  )
+  assert.equal(Object.hasOwn(migrated, 'distractions'), false)
+  assert.equal(migrated.focusShieldMode, 'deep-lock')
+})
+
+test('the ledger store state starts unavailable, not empty-but-valid', () => {
+  const ledger = useStore.getState().distractionLedger
+  assert.equal(ledger.available, false)
+  assert.equal(ledger.total, 0)
+  assert.equal(ledger.entries.length, 0)
+})
+
+test('an unavailable ledger is never presented as a valid empty history', () => {
+  const unavailable = emptyDistractionLedger()
+  assert.equal(unavailable.available, false)
+  assert.equal(unavailable.total, 0)
+
+  const normalized = normalizeDistractionLedger({ available: false, entries: [], total: 0 })
+  assert.equal(normalized.available, false)
+})
+
+test('the ledger normalizer keeps real rows and drops malformed ones', () => {
+  const ledger = normalizeDistractionLedger({
+    available: true,
+    entries: [
+      {
+        id: 7,
+        packageName: 'com.example.app',
+        appName: 'Example',
+        timestamp: 1_700_000_000_000,
+        sessionId: 'session-1',
+        attempts: 2,
+        continueAnywayUsed: true,
+        blockingMode: 'STRICT',
+        timeRemainingSeconds: 900,
+      },
+      { id: 8, packageName: '', appName: 'No package' },
+      null,
+    ],
+    total: 12,
+    today: 3,
+    week: 5,
+    bypasses: 1,
+    sessionsAffected: 2,
+    uniqueApps: 4,
+    topApps: [
+      { packageName: 'com.example.app', appName: 'Example', count: 3, continueCount: 1 },
+      { appName: 'No package', count: 1, continueCount: 0 },
+    ],
+    byHour: [
+      { hour: 9, count: 2 },
+      { hour: 99, count: 1 },
+    ],
+  })
+
+  assert.equal(ledger.available, true)
+  assert.equal(ledger.entries.length, 1)
+  assert.equal(ledger.entries[0].packageName, 'com.example.app')
+  assert.equal(ledger.entries[0].sessionId, 'session-1')
+  assert.equal(ledger.entries[0].continueAnywayUsed, true)
+  assert.equal(ledger.total, 12)
+  assert.equal(ledger.today, 3)
+  assert.equal(ledger.week, 5)
+  assert.equal(ledger.bypasses, 1)
+  assert.equal(ledger.sessionsAffected, 2)
+  assert.equal(ledger.uniqueApps, 4)
+  // A top-app row without a package is dropped; it cannot be identified.
+  assert.equal(ledger.topApps.length, 1)
+  // An hour outside 0-23 is dropped.
+  assert.equal(ledger.byHour.length, 1)
+  assert.equal(ledger.byHour[0].hour, 9)
+})
+
+test('a ledger entry without a session keeps null instead of an empty string', () => {
+  const entry = normalizeLedgerEntry({ id: 1, packageName: 'com.example', appName: '', sessionId: '' })
+  assert.equal(entry.sessionId, null)
+  // A blank app name falls back to the package name.
+  assert.equal(entry.appName, 'com.example')
 })

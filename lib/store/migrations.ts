@@ -333,6 +333,15 @@ export function migrateStoreState(persistedState: unknown, version: number): any
           state.accessibilityServiceEnabled = null
           state.accessibilityServiceRunning = null
         }
+        if (version < 30) {
+          // v30: the blocked-app ledger lives in the native database. The
+          // persisted `distractions` array was never written to (no caller
+          // existed), so it only ever held an empty list — and any hand-edited
+          // value in it was equally untrustworthy. Drop it: the UI now reads
+          // the ledger from the database, which is the single source of truth.
+          delete state.distractions
+          state.distractionLedger = undefined
+        }
 
         return state
 }

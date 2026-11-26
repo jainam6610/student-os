@@ -38,6 +38,7 @@ export function Dashboard() {
   const motivationStyle = useStore((s) => s.motivationStyle)
   const mainChallenge = useStore((s) => s.mainChallenge)
   const showExamCountdownOnStartup = useStore((s) => s.showExamCountdownOnStartup)
+  const newUser = focusSessions.length === 0 && tasks.length === 0
 
   const [showGoalCelebration, setShowGoalCelebration] = useState(false)
   const [prevGoalMet, setPrevGoalMet] = useState(false)
@@ -232,27 +233,41 @@ export function Dashboard() {
           value={`${completedToday}`}
           color="success"
         />
+        {!newUser && (
         <StatCard
           icon={<Flame className="w-4 h-4" />}
           label="Streak"
           value={`${progress.currentStreak} days`}
           color="warning"
         />
+        )}
+        {!newUser && (
         <StatCard
           icon={<Sparkles className="w-4 h-4" />}
           label="Goal"
           value={`${Math.round(weeklyGoalProgress)}%`}
           color="primary"
         />
+        )}
       </motion.div>
 
       {showExamCountdownOnStartup && <DashboardExamCountdown />}
+      {newUser && (
+        <motion.div variants={staggerItem} className="grid gap-3 sm:grid-cols-2">
+          <button onClick={() => setActiveView('focus')} className="glass-card flex min-h-28 flex-col items-start justify-between p-4 text-left hover:border-primary/40">
+            <Zap className="h-5 w-5 text-primary" /><span><span className="block text-sm font-semibold">Start your first session</span><span className="text-xs text-muted-foreground">Your {Math.floor(dailyGoal / 60)}h daily goal starts with one session.</span></span>
+          </button>
+          <button onClick={() => setActiveView('tasks')} className="glass-card flex min-h-28 flex-col items-start justify-between p-4 text-left hover:border-primary/40">
+            <ListChecks className="h-5 w-5 text-primary" /><span><span className="block text-sm font-semibold">Add your first task</span><span className="text-xs text-muted-foreground">Capture what you want to work on next.</span></span>
+          </button>
+        </motion.div>
+      )}
 
       {/* Academic Overview */}
       <DashboardAcademicSection />
 
       <motion.div variants={staggerItem} className="flex flex-col md:grid md:grid-cols-12 gap-3 sm:gap-4">
-        <div className="md:col-span-7 glass-card p-4 sm:p-5">
+        <div className={cn('md:col-span-7 glass-card p-4 sm:p-5', newUser && 'hidden')}>
           <div className="flex items-center justify-between mb-3 sm:mb-4">
             <div className="min-w-0 flex-1">
               <h3 className="text-[10px] sm:text-xs text-muted-foreground font-medium uppercase tracking-wider">Today vs goal</h3>
@@ -298,7 +313,7 @@ export function Dashboard() {
           </div>
         </div>
 
-        <div className="md:col-span-5 glass-card p-4 sm:p-5 flex flex-col items-center justify-center text-center">
+        <div className={cn('md:col-span-5 glass-card p-4 sm:p-5 flex flex-col items-center justify-center text-center', newUser && 'hidden')}>
           <div className="flex md:flex-col items-center md:items-center gap-4 md:gap-0 w-full">
             <motion.div
               className="relative w-14 h-14 sm:w-16 sm:h-16 shrink-0 md:mb-3"
@@ -355,7 +370,7 @@ export function Dashboard() {
           </div>
         </div>
 
-        <StudyStatsCard
+        {!newUser && <StudyStatsCard
           weekFocusTime={weekFocusTime}
           todayFocusTime={todayFocusTime}
           tasksCompletedThisWeek={tasksCompletedThisWeek}
@@ -363,9 +378,9 @@ export function Dashboard() {
           completedHabitsToday={completedHabitsToday}
           habitsCount={habits.length}
           currentStreak={progress.currentStreak}
-        />
+        />}
 
-        <div className="md:col-span-7 glass-card p-4 sm:p-5">
+        <div className={cn('md:col-span-7 glass-card p-4 sm:p-5', newUser && 'hidden')}>
           <div className="flex items-center justify-between mb-3 sm:mb-4">
             <h3 className="text-xs sm:text-sm font-medium text-foreground">Focus queue</h3>
             <div className="flex items-center gap-1">
@@ -585,7 +600,7 @@ function DashboardAcademicSection() {
 function DeepLockSummary() {
   const deepLockActive = useStore((s) => s.deepLockActive)
   const focusShieldMode = useStore((s) => s.focusShieldMode)
-  const distractions = useStore((s) => s.distractions)
+  const distractionLedger = useStore((s) => s.distractionLedger)
   const setActiveView = useStore((s) => s.setActiveView)
   const progress = useStore((s) => s.progress)
   const [status, setStatus] = useState<{ todayFocusMs: number; todayDistractions: number } | null>(null)
@@ -599,7 +614,10 @@ function DeepLockSummary() {
     }, 10000)
     return () => clearInterval(interval)
   }, [isEnabled])
-  const todayDistractions = status?.todayDistractions ?? distractions.length
+  // The native status is authoritative. The ledger is the fallback for when
+  // the status read fails — an unavailable ledger must not read as zero.
+  const todayDistractions = status?.todayDistractions
+    ?? (distractionLedger.available ? distractionLedger.today : null)
   const todayMinutes = Math.round((status?.todayFocusMs ?? 0) / 60000)
 
   return (
@@ -623,7 +641,11 @@ function DeepLockSummary() {
           </div>
           <div className="flex items-center gap-3 text-xs text-muted-foreground/60 mt-0.5">
             {isEnabled && <span>{todayMinutes}m focused today</span>}
-            <span>{todayDistractions} distraction{todayDistractions !== 1 ? 's' : ''}</span>
+            <span>
+              {todayDistractions === null
+                ? 'Distractions unknown'
+                : `${todayDistractions} distraction${todayDistractions !== 1 ? 's' : ''}`}
+            </span>
             <span>Streak: {progress.currentStreak}d</span>
           </div>
         </div>

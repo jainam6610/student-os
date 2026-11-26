@@ -3,7 +3,6 @@ package com.jainam.studentos.focusshield.feature.blocking
 import android.util.Log
 import com.jainam.studentos.focusshield.data.DistractionDao
 import com.jainam.studentos.focusshield.data.DistractionLog
-import kotlinx.coroutines.flow.Flow
 
 class DistractionTracker(
     private val distractionDao: DistractionDao
@@ -87,8 +86,30 @@ class DistractionTracker(
         return distractionDao.getRecentlyBlockedPackages(dayStart, dayEnd, limit)
     }
 
-    fun getAllLogsFlow(): Flow<List<DistractionLog>> {
-        return distractionDao.getAllLogsFlow()
+    /**
+     * The distraction ledger: the most recent attempts plus all-time counters.
+     *
+     * The database is the single source of truth. The counters come from SQL so
+     * they stay correct even though only a bounded window of rows is loaded,
+     * while the window itself supplies the per-app and per-hour breakdowns.
+     */
+    suspend fun getLedger(limit: Int? = null): DistractionLedgerSnapshot {
+        val boundedLimit = DistractionLedger.clampLimit(limit)
+        val logs = distractionDao.getRecentLogs(boundedLimit)
+        val now = System.currentTimeMillis()
+        val weekStart = now - 7L * 86_400_000L
+
+        return DistractionLedgerSnapshot(
+            entries = DistractionLedger.toEntries(logs),
+            total = distractionDao.getTotalCount(),
+            today = distractionDao.getDistractionCountForDay(getDayStart(now), getDayStart(now) + 86_400_000L),
+            week = distractionDao.getDistractionCountSince(weekStart),
+            bypasses = distractionDao.getTotalBypassCount(),
+            sessionsAffected = distractionDao.getDistinctSessionCount(),
+            uniqueApps = distractionDao.getDistinctAppCount(),
+            topApps = DistractionLedger.topApps(logs),
+            byHour = DistractionLedger.byHour(logs)
+        )
     }
 
     private fun getDayStart(timestamp: Long): Long {
@@ -101,3 +122,26 @@ class DistractionTracker(
         return cal.timeInMillis
     }
 }
+
+/**
+ * A read-only snapshot of the distraction ledger, ready for the bridge.
+ *
+ * @param entries the most recent attempts, newest first.
+ * @param total every attempt ever recorded.
+ * @param today attempts recorded since local midnight.
+ * @param week attempts recorded in the last seven days.
+ * @param bypasses attempts where the user chose to continue anyway.
+ * @param sessionsAffected distinct focus sessions that recorded an attempt.
+ * @param uniqueApps distinct apps that triggered an attempt.
+ */
+data class DistractionLedgerSnapshot(
+    val entries: List<DistractionLedger.Entry>,
+    val total: Int,
+    val today: Int,
+    val week: Int,
+    val bypasses: Int,
+    val sessionsAffected: Int,
+    val uniqueApps: Int,
+    val topApps: List<DistractionLedger.AppStat>,
+    val byHour: List<DistractionLedger.HourStat>
+)

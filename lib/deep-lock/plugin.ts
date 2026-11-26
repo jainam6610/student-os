@@ -1,4 +1,9 @@
 import { useStore } from '@/lib/store'
+import {
+  emptyDistractionLedger,
+  normalizeDistractionLedger,
+  type DistractionLedger,
+} from './ledger'
 
 function ensureDisclosureAccepted(): boolean {
   const { prominentDisclosureAccepted } = useStore.getState()
@@ -18,7 +23,25 @@ export interface BlockedAppEvent {
   packageName: string
   appName: string
   timestamp: number
+  /** The focus session the attempt belongs to; empty when there was none. */
+  sessionId?: string
 }
+
+/**
+ * The ledger types live in `./ledger` so the store can use them without
+ * importing this module (which depends on the store).
+ */
+export type {
+  DistractionAppStat,
+  DistractionHourStat,
+  DistractionLedger,
+  DistractionLedgerEntry,
+} from './ledger'
+export {
+  emptyDistractionLedger,
+  normalizeDistractionLedger,
+  normalizeLedgerEntry,
+} from './ledger'
 
 export type AccessibilityServiceCheckStatus = 'enabled' | 'disabled' | 'unavailable'
 
@@ -115,6 +138,12 @@ export interface InstalledApp {
   icon?: string
 }
 
+export interface ScreenTimeUsage {
+  granted: boolean
+  days: Array<{ date: string; screenTimeMs: number }>
+  apps: Array<{ packageName: string; appName: string; todayMs: number; weekMs: number; previousWeekMs: number }>
+}
+
 export interface NativeSessionState {
   hasActiveSession: boolean
   sessionId?: string
@@ -191,10 +220,13 @@ export interface DeepLockPluginInterface {
   // Usage Access permission
   isUsageAccessGranted(): Promise<{ granted: boolean }>
   openUsageAccessSettings(): Promise<void>
+  getScreenTimeUsage(): Promise<ScreenTimeUsage>
   // Data clearing
   clearAllData(): Promise<{ success: boolean; error?: string }>
   // Combined status
   getDeepLockStatus(): Promise<DeepLockStatus>
+  /** The blocked-app history, read from the native database. */
+  getDistractionLedger(limit?: number): Promise<DistractionLedger>
   // Break-time blocking & Always-blocked apps
   updateAlwaysBlockedList(packages: string[]): Promise<{ success: boolean; error?: string }>
   updateBreakBlockedList(packages: string[]): Promise<{ success: boolean; error?: string }>
@@ -504,6 +536,19 @@ export const deepLockPlugin: DeepLockPluginInterface = {
     try { await plugin.openUsageAccessSettings() } catch { /* silent */ }
   },
 
+  async getScreenTimeUsage(): Promise<ScreenTimeUsage> {
+    const plugin = await getNativePlugin()
+    if (!plugin) return { granted: false, days: [], apps: [] }
+    try {
+      const result = await plugin.getScreenTimeUsage()
+      return {
+        granted: result?.granted === true,
+        days: Array.isArray(result?.days) ? result.days : [],
+        apps: Array.isArray(result?.apps) ? result.apps : [],
+      }
+    } catch { return { granted: false, days: [], apps: [] } }
+  },
+
   async clearAllData(): Promise<{ success: boolean; error?: string }> {
     const plugin = await getNativePlugin()
     if (!plugin) return { success: false, error: 'Not on native platform' }
@@ -560,8 +605,28 @@ export const deepLockPlugin: DeepLockPluginInterface = {
     }
   },
 
-  async updateAlwaysBlockedList(packages: string[]): Promise<{ success: boolean; error?: string }> {
+  /**
+   * Reads the blocked-app history from the native database.
+   *
+   * The database is the only place blocked-app attempts are recorded, so the
+   * UI reads the history here instead of keeping a second copy in web
+   * storage. On any failure the ledger is reported as unavailable — never as
+   * an empty-but-valid ledger, which would look like "no distractions".
+   */
+  async getDistractionLedger(limit?: number): Promise<DistractionLedger> {
     const plugin = await getNativePlugin()
+    if (!plugin?.getDistractionLedger) return emptyDistractionLedger()
+    try {
+      const result = await plugin.getDistractionLedger(
+        typeof limit === 'number' ? { limit } : undefined,
+      )
+      return normalizeDistractionLedger(result)
+    } catch {
+      return emptyDistractionLedger()
+    }
+  },
+
+  async updateAlwaysBlockedList(packages: string[]): Promise<{ success: boolean; error?: string }> {    const plugin = await getNativePlugin()
     if (!plugin) return { success: false, error: 'Not on native platform' }
     try {
       const res = await plugin.updateAlwaysBlockedList({ packages })

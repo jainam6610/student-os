@@ -3,15 +3,15 @@ package com.jainam.studentos.focusshield.data
 import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.Query
-import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface DistractionDao {
-    @Query("SELECT * FROM distraction_logs ORDER BY timestamp DESC")
-    fun getAllLogsFlow(): Flow<List<DistractionLog>>
-
-    @Query("SELECT * FROM distraction_logs ORDER BY timestamp DESC")
-    suspend fun getAllLogs(): List<DistractionLog>
+    /**
+     * The most recent rows, newest first. Always bounded: the UI must never
+     * pull the whole table into memory.
+     */
+    @Query("SELECT * FROM distraction_logs ORDER BY timestamp DESC LIMIT :limit")
+    suspend fun getRecentLogs(limit: Int): List<DistractionLog>
 
     @Insert
     suspend fun insertLog(log: DistractionLog)
@@ -31,8 +31,24 @@ interface DistractionDao {
     @Query("SELECT packageName, appName, COUNT(*) as count, SUM(CASE WHEN continueAnywayUsed THEN 1 ELSE 0 END) as continueCount FROM distraction_logs WHERE dayTimestamp >= :dayStart AND dayTimestamp < :dayEnd GROUP BY packageName, appName ORDER BY count DESC LIMIT :limit")
     suspend fun getMostDistractingAppsForDay(dayStart: Long, dayEnd: Long, limit: Int): List<AppDistractionStat>
 
-    @Query("SELECT (timestamp / 3600000) % 24 as hour, COUNT(*) as count FROM distraction_logs GROUP BY hour ORDER BY count DESC")
-    suspend fun getDistractionsByHour(): List<HourDistractionStat>
+    // Ledger aggregates. These are all-time counters computed by SQLite so the
+    // numbers stay truthful even when the UI only loads a bounded window.
+    //
+    // There is deliberately no hour-bucketing query here: bucketing on the raw
+    // epoch reports UTC hours, not the user's local time. The ledger computes
+    // local hours in DistractionLedger.byHour instead.
+
+    @Query("SELECT COUNT(*) FROM distraction_logs")
+    suspend fun getTotalCount(): Int
+
+    @Query("SELECT COUNT(*) FROM distraction_logs WHERE continueAnywayUsed = 1")
+    suspend fun getTotalBypassCount(): Int
+
+    @Query("SELECT COUNT(DISTINCT sessionId) FROM distraction_logs WHERE sessionId IS NOT NULL AND sessionId != ''")
+    suspend fun getDistinctSessionCount(): Int
+
+    @Query("SELECT COUNT(DISTINCT packageName) FROM distraction_logs")
+    suspend fun getDistinctAppCount(): Int
 
     @Query("SELECT DISTINCT packageName FROM distraction_logs WHERE dayTimestamp >= :dayStart AND dayTimestamp < :dayEnd ORDER BY timestamp DESC LIMIT :limit")
     suspend fun getRecentlyBlockedPackages(dayStart: Long, dayEnd: Long, limit: Int): List<String>
@@ -46,9 +62,4 @@ data class AppDistractionStat(
     val appName: String,
     val count: Int,
     val continueCount: Int
-)
-
-data class HourDistractionStat(
-    val hour: Long,
-    val count: Int
 )

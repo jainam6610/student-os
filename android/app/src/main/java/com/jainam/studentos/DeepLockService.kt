@@ -103,7 +103,7 @@ class DeepLockService : AccessibilityService() {
         override fun onBlockedAppAttempt(packageName: String, appName: String, timestamp: Long) {
             synchronized(pluginCallbacks) {
                 for (cb in pluginCallbacks) {
-                    cb.onBlockedAppAttempt(packageName, appName)
+                    cb.onBlockedAppAttempt(packageName, appName, timestamp)
                 }
             }
         }
@@ -268,7 +268,14 @@ class DeepLockService : AccessibilityService() {
 
     interface PluginCallback {
         fun onForegroundAppChanged(packageName: String, appName: String)
-        fun onBlockedAppAttempt(packageName: String, appName: String)
+        /**
+         * A blocked-app attempt was recorded.
+         *
+         * [timestamp] is the moment the attempt happened in native code. It is
+         * forwarded instead of re-stamped by the listener so the JS side and
+         * the database agree on when the attempt occurred.
+         */
+        fun onBlockedAppAttempt(packageName: String, appName: String, timestamp: Long)
         fun onSessionStateChanged(state: String)
     }
 
