@@ -272,6 +272,42 @@ async function getNativePlugin(): Promise<any> {
   return nativePluginPromise
 }
 
+/**
+ * Focus minutes already recorded in the store, in milliseconds.
+ *
+ * The native session manager only knows about the *current* session, so its
+ * `todayFocusMs` / `totalFocusMs` cannot be a real aggregate. The store owns the
+ * full session history, so today/total are derived from it and the in-flight
+ * session (which is not yet in the store) is added separately by the caller.
+ */
+function recordedFocusMs(): { todayMs: number; totalMs: number } {
+  try {
+    const sessions = useStore.getState().focusSessions
+    if (!Array.isArray(sessions)) return { todayMs: 0, totalMs: 0 }
+
+    const startOfToday = new Date()
+    startOfToday.setHours(0, 0, 0, 0)
+    const todayStart = startOfToday.getTime()
+
+    let todayMinutes = 0
+    let totalMinutes = 0
+    for (const session of sessions) {
+      if (!session || session.type === 'break') continue
+      const minutes = typeof session.duration === 'number' && session.duration > 0 ? session.duration : 0
+      if (minutes <= 0) continue
+      totalMinutes += minutes
+      const end = session.endTime ?? session.startTime
+      const when = end instanceof Date ? end : new Date(end as unknown as string)
+      if (!Number.isNaN(when.getTime()) && when.getTime() >= todayStart) {
+        todayMinutes += minutes
+      }
+    }
+    return { todayMs: Math.round(todayMinutes * 60_000), totalMs: Math.round(totalMinutes * 60_000) }
+  } catch {
+    return { todayMs: 0, totalMs: 0 }
+  }
+}
+
 export const deepLockPlugin: DeepLockPluginInterface = {
   async startDeepLock(whitelist: string[], mode?: DeepLockMode, durationMinutes?: number, strict?: boolean, breakBlockedPackages?: string[]): Promise<{ success: boolean; error?: string; sessionId?: string; endTime?: number; startTime?: number }> {
     const plugin = await getNativePlugin()
@@ -575,30 +611,50 @@ export const deepLockPlugin: DeepLockPluginInterface = {
   },
 
   async getDeepLockStatus(): Promise<DeepLockStatus> {
-    const unavailableStatus = (): DeepLockStatus => ({
-      accessibilityEnabled: null,
-      accessibilityStatus: 'unavailable',
-      accessibilityCheckedAt: Date.now(),
-      usageAccessGranted: false,
-      notificationPermissionGranted: true,
-      dndGranted: false,
-      batteryOptimizationIgnored: true,
-      serviceRunning: false,
-      sessionActive: false,
-      sessionState: 'idle',
-      todayFocusMs: 0,
-      todayDistractions: 0,
-      totalFocusMs: 0,
-    })
+    const unavailableStatus = (): DeepLockStatus => {
+      // Even when the native side cannot be read, the store's recorded focus
+      // history is still valid — don't report a real total as zero.
+      const recorded = recordedFocusMs()
+      return {
+        accessibilityEnabled: null,
+        accessibilityStatus: 'unavailable',
+        accessibilityCheckedAt: Date.now(),
+        usageAccessGranted: false,
+        notificationPermissionGranted: true,
+        dndGranted: false,
+        batteryOptimizationIgnored: true,
+        serviceRunning: false,
+        sessionActive: false,
+        sessionState: 'idle',
+        todayFocusMs: recorded.todayMs,
+        todayDistractions: 0,
+        totalFocusMs: recorded.totalMs,
+      }
+    }
 
     const plugin = await getNativePlugin()
     if (!plugin) return unavailableStatus()
 
     try {
       const result = await plugin.getDeepLockStatus()
+
+      // The native status only knows about the current session, so its focus
+      // totals are single-session values. Rebuild them from the store's session
+      // history and add the in-flight session so "today" / "all time" are true
+      // aggregates instead of the planned length of whatever is running.
+      const recorded = recordedFocusMs()
+      const liveMs =
+        result.sessionState === 'active'
+          ? Math.max(0, typeof result.todayFocusMs === 'number' ? result.todayFocusMs : 0)
+          : result.sessionState === 'paused' && result.sessionContext
+            ? Math.max(0, (result.sessionContext.elapsedMinutes || 0) * 60_000)
+            : 0
+
       return {
         ...result,
         ...normalizeDeepLockAccessibilityStatus(result),
+        todayFocusMs: recorded.todayMs + liveMs,
+        totalFocusMs: recorded.totalMs + liveMs,
       }
     } catch {
       return unavailableStatus()

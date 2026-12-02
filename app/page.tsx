@@ -166,7 +166,6 @@ export default function StudentOS() {
         focusScore: Math.min(100, Math.round((session.elapsed / session.plannedDuration) * 100)),
         pauseCount: session.pauseCount,
         pauseMinutes: Math.round(session.pausedDuration / 60),
-        distractions: 0,
       })
       // Push the new totals to the home-screen widget immediately — the
       // debounced sync may never fire if the app is backgrounded right after.

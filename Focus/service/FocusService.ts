@@ -294,6 +294,21 @@ class FocusService {
 
   private handlePageHide = (): void => { this.persistSession() }
 
+  /** Remember a reported session id, keeping the set bounded. */
+  private markReported(id: string | null | undefined): void {
+    if (!id) return
+    this.reportedSessionIds.add(id)
+    // Only recent sessions can ever be re-reported by the native reconcile,
+    // so cap the set instead of growing it for the whole process lifetime.
+    const MAX_REPORTED = 500
+    if (this.reportedSessionIds.size > MAX_REPORTED) {
+      for (const old of this.reportedSessionIds) {
+        if (this.reportedSessionIds.size <= MAX_REPORTED) break
+        this.reportedSessionIds.delete(old)
+      }
+    }
+  }
+
   private reportTerminalSession(session: FocusSession): void {
     try {
       const shouldReport = Boolean(session.sessionId)
@@ -302,8 +317,8 @@ class FocusService {
         && !(session.interrupted && session.elapsed <= 0)
 
       if (shouldReport) {
-        this.reportedSessionIds.add(session.sessionId)
-        if (this._nativeSessionId) this.reportedSessionIds.add(this._nativeSessionId)
+        this.markReported(session.sessionId)
+        this.markReported(this._nativeSessionId)
         this._onSessionCompleted?.(session)
         // page.tsx owns session creation, so the timestamp-measured break
         // minutes are attached to the record it just wrote.

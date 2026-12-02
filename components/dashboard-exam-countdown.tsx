@@ -12,16 +12,21 @@ export const DashboardExamCountdown = memo(function DashboardExamCountdown() {
   const exams = useStore((s) => s.exams)
   const setActiveView = useStore((s) => s.setActiveView)
   const pinExam = useStore((s) => s.pinExam)
-  const [tick, setTick] = useState(0)
+  const [, setTick] = useState(0)
 
   const exam = getPrimaryExam(exams)
   const countdown = exam ? getCountdown(exam.date) : null
+  const examDate = exam?.date
 
+  // Re-render once a minute so the countdown recomputes from the wall clock.
+  // Depend on the exam date only: `countdown` is a fresh object every render and
+  // `tick` changes on every tick, so including either recreated the interval on
+  // each render (resetting the minute and leaking churn).
   useEffect(() => {
-    if (!countdown || countdown.isPast) return
+    if (!examDate) return
     const interval = setInterval(() => setTick((t) => t + 1), 60000)
     return () => clearInterval(interval)
-  }, [countdown, tick])
+  }, [examDate])
 
   if (!exam || !countdown || countdown.isPast) return null
 

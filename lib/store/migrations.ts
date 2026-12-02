@@ -12,7 +12,7 @@ import {
 } from './helpers'
 
 export function migrateStoreState(persistedState: unknown, version: number): any {
-        // ponytail: else-if chain in strict numerical order 0→17.
+        // ponytail: else-if chain in strict numerical order 0→30.
         // CRITICAL: only ONE block runs per migration (short-circuit on first match).
         // Previous sequential-if structure ran ALL matching blocks — v17/v16 could re-run v0/v1.
         let state = persistedState as any
@@ -242,7 +242,7 @@ export function migrateStoreState(persistedState: unknown, version: number): any
           if (typeof state.examModeEnabled !== 'boolean') state.examModeEnabled = false
           if (!Array.isArray(state.recentMotivationIds)) state.recentMotivationIds = []
           if (typeof state.ambientSoundEnabled !== 'boolean') state.ambientSoundEnabled = false
-          if (typeof state.ambientSoundVolume !== 'number') state.ambientSoundVolume = 0.5
+          if (typeof state.ambientVolume !== 'number') state.ambientVolume = 0.6
           if (typeof state.prominentDisclosureAccepted !== 'boolean') state.prominentDisclosureAccepted = false
           if (typeof state.showExamCountdownOnStartup !== 'boolean') state.showExamCountdownOnStartup = false
           if (Array.isArray(state.exams)) {

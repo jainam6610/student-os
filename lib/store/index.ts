@@ -190,7 +190,7 @@ export const useStore = create<StudentOSState>()(
                   const dates = Array.isArray(h.completedDates) ? h.completedDates : []
                   const streak = calculateStreak(dates)
                   const best = Math.max(calculateLongestStreak(dates), h.longestStreak ?? h.bestStreak ?? 0, streak)
-                  return { ...h, streak, bestStreak: best, currentStreak: h.currentStreak ?? streak, longestStreak: h.longestStreak ?? best, completionRate: h.completionRate ?? calculateCompletionRate(dates), completedCount: h.completedCount ?? dates.length }
+                  return { ...h, streak, bestStreak: best, currentStreak: Math.max(streak, h.currentStreak ?? 0), longestStreak: best, completionRate: h.completionRate ?? calculateCompletionRate(dates), completedCount: h.completedCount ?? dates.length }
                 })
                 useStore.setState({ habits: updatedHabits })
               } catch (e) { console.warn('Habit streak recomputation failed:', e) }
@@ -213,24 +213,17 @@ export const useStore = create<StudentOSState>()(
 )
 
 // Layer 3: Hydration timeout safety net — if something slips through
-// Layers 1 and 2, force hydration completion after 3 seconds so the app
-// loads with default state instead of hanging forever.
+// Layers 1 and 2, retry hydration once after 3 seconds. Note: Zustand keeps
+// `hasHydrated` private and exposes no API to force it, so this can only
+// *retry* hydration — the app itself does not gate rendering on it (see the
+// mounted-flag note in app/page.tsx), so a stuck read cannot blank the app.
 if (typeof window !== 'undefined') {
   setTimeout(() => {
     if (!useStore.persist.hasHydrated()) {
-      console.warn('[Store] Hydration timeout after 3s — forcing completion')
+      console.warn('[Store] Hydration timeout after 3s — retrying hydration')
       try {
         useStore.persist.rehydrate()
       } catch { /* best-effort */ }
-      // If still not hydrated after rehydrate, force finish
-      setTimeout(() => {
-        if (!useStore.persist.hasHydrated()) {
-          try {
-            // Manually signal hydration complete so useHydrated() unblocks
-            useStore.persist.onFinishHydration(() => {})()
-          } catch { /* best-effort */ }
-        }
-      }, 500)
     }
   }, 3000)
 }

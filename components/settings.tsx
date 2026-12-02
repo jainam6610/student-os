@@ -269,10 +269,10 @@ export function Settings() {
 
   const handleClearData = async () => {
     try {
+      // Clears browser timers and cancels every native alarm (the wrapper calls
+      // the native plugin on Android), so no separate Alarm.cancelAllAlarms().
       await cancelAllAlarms()
       if (Capacitor.isNativePlatform()) {
-        const alarms = await Alarm.cancelAllAlarms()
-        if (!alarms.success) throw new Error('Could not cancel scheduled alarms')
         const native = await deepLockPlugin.clearAllData()
         if (!native.success) throw new Error(native.error || 'Could not clear Android data')
       }

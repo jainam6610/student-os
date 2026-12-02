@@ -1,4 +1,4 @@
-import { format, addDays, addMonths, startOfWeek, isSameDay, startOfMonth, endOfMonth, startOfDay, eachDayOfInterval, subDays, subMonths, subYears } from 'date-fns'
+import { format, addDays, addMonths, startOfWeek, isSameDay, startOfMonth, endOfMonth, startOfDay, eachDayOfInterval, subDays, subMonths, subYears, parse } from 'date-fns'
 import type { FocusSession, Task, Habit, StudyEvent } from './store'
 import { completionXp } from './store/completion'
 
@@ -42,19 +42,15 @@ function calculateStreak(sessions: FocusSession[]): number {
     }
   }
   if (days.size === 0) return 0
-  const sorted = [...days].sort().reverse()
+  // A streak is only broken once a day is fully over. If today has no completed
+  // session yet, keep counting from yesterday instead of reporting 0 — which
+  // used to reset the visible streak (and the dashboard ring) every midnight.
   const todayStr = format(new Date(), 'yyyy-MM-dd')
+  let expected = days.has(todayStr) ? todayStr : format(subDays(new Date(), 1), 'yyyy-MM-dd')
   let streak = 0
-  let expected = todayStr
-  for (const dateStr of sorted) {
-    if (dateStr === expected) {
-      streak++
-      const d = new Date(expected)
-      d.setDate(d.getDate() - 1)
-      expected = format(d, 'yyyy-MM-dd')
-    } else if (dateStr < expected) {
-      break
-    }
+  while (days.has(expected)) {
+    streak++
+    expected = format(subDays(parse(expected, 'yyyy-MM-dd', new Date()), 1), 'yyyy-MM-dd')
   }
   return streak
 }

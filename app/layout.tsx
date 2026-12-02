@@ -98,6 +98,10 @@ export default function RootLayout({
         <meta name="HandheldFriendly" content="true" />
         <Script id="register-sw" strategy="afterInteractive">
 {`if ('serviceWorker' in navigator) {
+  var updateTimer = null;
+  window.addEventListener('pagehide', function() {
+    if (updateTimer) { clearInterval(updateTimer); updateTimer = null; }
+  });
   window.addEventListener('load', function() {
     navigator.serviceWorker.register('/sw.js?v=10').then(function(reg) {
       // Auto-update: activate new SW immediately — controllerchange handles reload
@@ -111,9 +115,9 @@ export default function RootLayout({
           });
         }
       });
-      // Daily update check
+      // Daily update check — cleared on pagehide so it cannot outlive the page
       if (reg.active) {
-        setInterval(function() { reg.update(); }, 86400000);
+        updateTimer = setInterval(function() { reg.update(); }, 86400000);
       }
     }).catch(function() {});
   });

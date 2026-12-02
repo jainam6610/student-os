@@ -47,7 +47,10 @@ export function useDailyQuote(): Quote {
     const today = getTodayKey()
     const stored = readStored()
     if (stored && stored.date === today) {
-      return quotes[stored.index]
+      const index = stored.index
+      if (Number.isInteger(index) && index >= 0 && index < quotes.length) {
+        return quotes[index]
+      }
     }
     const index = hashDate(today) % quotes.length
     writeStored({ date: today, index })
