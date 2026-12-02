@@ -1,6 +1,35 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Student OS</string>
+
+    <!-- Home-screen widgets -->
+    <string name="widget_exam_label">Exam countdown</string>
+    <string name="widget_focus_label">Focus today</string>
+    <string name="widget_planner_label">Today\'s plan</string>
+    <string name="widget_exam_description">Days left until your next exam</string>
+    <string name="widget_focus_description">Today\'s focus minutes and streak</string>
+    <string name="widget_planner_description">Tasks due today and your next study block</string>
+
+    <string name="widget_exam_title">EXAM COUNTDOWN</string>
+    <string name="widget_focus_title">FOCUS TODAY</string>
+    <string name="widget_planner_title">TODAY</string>
+
+    <string name="widget_empty_value">—</string>
+    <string name="widget_setup_hint">Open Student OS to set up</string>
+    <string name="widget_no_exam">No upcoming exam — add one in Planner</string>
+    <string name="widget_today">Today</string>
+    <string name="widget_tomorrow">Tomorrow</string>
+    <string name="widget_days_left">%1$d days left</string>
+    <string name="widget_focus_progress">%1$d / %2$d min</string>
+    <string name="widget_focus_hint">Start a session to begin</string>
+    <string name="widget_streak_days">%1$d day streak</string>
+    <string name="widget_tasks_due">%1$d tasks due</string>
+    <string name="widget_nothing_scheduled">Nothing scheduled</string>
+
+    <string name="widget_action_focus">Start focus</string>
+    <string name="widget_action_quick_task">Quick task</string>
+    <string name="widget_action_planner">Planner</string>
+
     <string name="title_activity_main">Student OS</string>
     <string name="accessibility_service_description">Student OS uses Accessibility Service only to detect which app is in the foreground during Focus Sessions. It identifies blocked apps so the warning screen can be shown. The service does not read screen content, passwords, or personal data. No data is transmitted off-device.</string>
     <string name="dl_locked_app_icon">Blocked app icon</string>

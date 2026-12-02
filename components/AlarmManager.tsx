@@ -6,6 +6,7 @@ import { Bell, X, AlarmClock, ChevronDown } from 'lucide-react'
 import Alarm, { type AlarmEventData } from '@/lib/plugins/alarm-plugin'
 import { useToast } from '@/components/ui/toast'
 import { useStore } from '@/lib/store'
+import { queueWidgetSync } from '@/lib/widget-sync'
 
 type AlarmState = {
   entityId: string
@@ -23,6 +24,14 @@ export function AlarmManager() {
   const alarmRef = useRef<AlarmState>(null)
   const { showToast } = useToast()
   const setActiveView = useStore((s) => s.setActiveView)
+  useEffect(() => {
+    queueWidgetSync()
+    return useStore.subscribe((next, previous) => {
+      if (next.focusSessions !== previous.focusSessions || next.tasks !== previous.tasks || next.habits !== previous.habits || next.exams !== previous.exams || next.dailyGoal !== previous.dailyGoal || next.progress.currentStreak !== previous.progress.currentStreak || next.theme !== previous.theme) {
+        queueWidgetSync()
+      }
+    })
+  }, [])
 
   const clearAlarm = useCallback(() => {
     setAlarm(null)

@@ -304,6 +304,8 @@ export function DeepLockOnboarding({ onClose }: Props) {
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder="Search apps"
+                  autoComplete="off"
+                  enterKeyHint="search"
                   className="w-full pl-9 pr-3 py-3 rounded-xl bg-secondary/30 text-sm text-foreground border border-border/50 placeholder:text-muted-foreground/40 focus:outline-none focus:ring-2 focus:ring-primary/30"
                 />
               </div>

@@ -482,11 +482,30 @@ function makeClass12(): Syllabus {
   }
 }
 
+function makeUPSC(): Syllabus {
+  return {
+    id: crypto.randomUUID(), name: 'UPSC Civil Services Starter Syllabus', examType: 'upsc',
+    createdAt: new Date(), subjects: [
+      subj('Preliminary Examination', [
+        ch('General Studies Paper I', ['Current events of national and international importance', 'History of India and the Indian National Movement', 'Indian and World Geography', 'Indian Polity and Governance', 'Economic and Social Development', 'Environment, Biodiversity and Climate Change', 'General Science']),
+        ch('General Studies Paper II (CSAT)', ['Comprehension', 'Interpersonal and communication skills', 'Logical reasoning and analytical ability', 'Decision making and problem solving', 'General mental ability', 'Basic numeracy', 'Data interpretation']),
+      ]),
+      subj('Main Examination', [
+        ch('Essay', ['Essay practice and review']),
+        ch('General Studies Paper I', ['Indian Heritage and Culture', 'Modern Indian History', 'The Freedom Struggle', 'Post-independence consolidation', 'World History', 'Indian Society', 'World and Indian Geography']),
+        ch('General Studies Paper II', ['Constitution and constitutional framework', 'Federalism and devolution', 'Parliament and State legislatures', 'Executive and Judiciary', 'Governance, transparency and accountability', 'Social justice and welfare schemes', 'Health and education', 'International relations']),
+        ch('General Studies Paper III', ['Indian economy and inclusive growth', 'Government budgeting', 'Agriculture and food processing', 'Infrastructure and investment', 'Science and technology', 'Environment and conservation', 'Disaster management', 'Internal security']),
+        ch('General Studies Paper IV', ['Ethics and human values', 'Attitude and aptitude', 'Emotional intelligence', 'Public service values', 'Probity in governance', 'Ethical case studies']),
+      ]),
+    ],
+  }
+}
 const PRESETS: Record<string, () => Syllabus> = {
   jee: makeJEE,
   neet: makeNEET,
   class10: makeClass10,
   class12: makeClass12,
+  upsc: makeUPSC,
 }
 
 export function getPresetSyllabus(type: string): Syllabus | null {
@@ -499,4 +518,5 @@ export const PRESET_TYPES = [
   { value: 'neet', label: 'NEET 2026-27' },
   { value: 'class10', label: 'CBSE Class 10' },
   { value: 'class12', label: 'CBSE Class 12' },
+  { value: 'upsc', label: 'UPSC Civil Services (starter)' },
 ] as const

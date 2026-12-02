@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useMemo, memo, useCallback, useRef } from 'react'
+import { useState, useMemo, memo, useCallback, useRef, useEffect } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { useStore, type Task } from '@/lib/store'
 import { completionXp } from '@/lib/store/completion'
@@ -37,6 +37,17 @@ export function TaskManagement() {
   const [filterPriority, setFilterPriority] = useState<'all' | Task['priority']>('all')
   const [showAddModal, setShowAddModal] = useState(false)
   const [viewMode, setViewMode] = useState<'list' | 'kanban'>('list')
+  useEffect(() => {
+    const openQuickTask = () => setShowAddModal(true)
+    window.addEventListener('student-os:quick-task', openQuickTask)
+    try {
+      if (localStorage.getItem('student-os-open-quick-task') === '1') {
+        localStorage.removeItem('student-os-open-quick-task')
+        openQuickTask()
+      }
+    } catch { /* local storage may be disabled */ }
+    return () => window.removeEventListener('student-os:quick-task', openQuickTask)
+  }, [])
 
   const filteredTasks = useMemo(() => tasks.filter((task) => {
     const matchesSearch = task.title.toLowerCase().includes(searchQuery.toLowerCase())
@@ -91,7 +102,7 @@ export function TaskManagement() {
       <motion.div variants={staggerItem} className="flex flex-col sm:flex-row gap-2 sm:gap-3">
         <div className="relative flex-1">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-          <input type="text" placeholder="Search tasks..." value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} aria-label="Search tasks"
+          <input type="text" placeholder="Search tasks..." value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} aria-label="Search tasks" autoComplete="off" enterKeyHint="search"
             className="w-full pl-10 pr-4 h-11 rounded-2xl border-2 border-border/60 bg-surface-container-low text-base font-medium outline-none transition-all focus:border-primary focus:ring-2 focus:ring-ring/30 placeholder:text-muted-foreground/40" />
         </div>
         <div className="flex gap-2 flex-wrap">

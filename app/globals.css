@@ -638,8 +638,11 @@
   }
 }
 
-/* Main content: flex column, constrained to parent height */
-main {
+/* App shell content area: flex column, constrained to parent height.
+   Scoped to #main-content on purpose — onboarding also renders a <main>
+   element, and an unscoped rule compressed + clipped it so it could never
+   scroll. */
+#main-content {
   min-height: 0;
   display: flex;
   flex-direction: column;
@@ -654,6 +657,18 @@ main {
   -webkit-overflow-scrolling: touch;
   overscroll-behavior-y: contain;
   scroll-behavior: smooth;
+  /* Keep focused fields clear of the mobile header/nav and the keyboard.
+     --kb-inset is published by use-keyboard-viewport (0 when closed). */
+  scroll-padding-block:
+    calc(72px + max(env(safe-area-inset-top, 0px), 0px))
+    calc(96px + max(env(safe-area-inset-bottom, 0px), 0px) + var(--kb-inset, 0px));
+}
+
+/* Onboarding + any full-screen scroller: same keyboard-aware scroll padding */
+[data-onboarding-scroll] {
+  scroll-padding-block:
+    max(24px, env(safe-area-inset-top, 0px))
+    calc(32px + max(env(safe-area-inset-bottom, 0px), 0px) + var(--kb-inset, 0px));
 }
 
 /* Prevent 300ms tap delay on Android WebView */
@@ -664,6 +679,19 @@ button, a, input, select, textarea {
 /* Utility for locking body scroll when modals are open */
 body.scroll-locked {
   overflow: hidden !important;
+}
+
+/* Bottom-sheet / dialog sizing that respects the keyboard.
+   --kb-inset is published by use-keyboard-viewport (0 when closed), so the
+   sheet shrinks while the IME is up instead of hiding its fields behind it. */
+.modal-sheet {
+  max-height: min(90dvh, calc(100dvh - 16px - var(--kb-inset, 0px)));
+  scroll-padding-bottom: calc(24px + var(--kb-inset, 0px));
+}
+@media (min-width: 640px) {
+  .modal-sheet {
+    max-height: min(85dvh, calc(100dvh - 32px - var(--kb-inset, 0px)));
+  }
 }
 
 /* Fix for Android WebView font rendering */

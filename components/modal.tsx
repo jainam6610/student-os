@@ -36,6 +36,22 @@ export function Modal({ open, onClose, title, children, footer, className }: Mod
     return () => document.body.classList.remove('scroll-locked')
   }, [open])
 
+  // Autofocus the first text field when the sheet opens, so the keyboard is
+  // immediately useful. Deliberately skips date/time/select/checkbox inputs —
+  // auto-opening a native picker is jarring; focusing plain text is not.
+  useEffect(() => {
+    if (!open || !contentRef.current) return
+    const timer = setTimeout(() => {
+      const field = contentRef.current?.querySelector<HTMLElement>([
+        'input[type="text"]', 'input[type="search"]', 'input[type="tel"]',
+        'input[type="email"]', 'input[type="url"]', 'input[type="number"]',
+        'input[type="password"]', 'input:not([type])', 'textarea',
+      ].join(', '))
+      field?.focus()
+    }, 80)
+    return () => clearTimeout(timer)
+  }, [open])
+
   useEffect(() => {
     if (!open) return
 
@@ -91,7 +107,7 @@ export function Modal({ open, onClose, title, children, footer, className }: Mod
             exit="exit"
             onClick={(e) => e.stopPropagation()}
             className={cn(
-              'w-full sm:max-w-lg bg-background/80 backdrop-blur-3xl rounded-t-3xl sm:rounded-3xl border sm:border-border/50 shadow-2xl overflow-y-auto max-h-[90dvh] sm:max-h-[85dvh]',
+              'modal-sheet w-full sm:max-w-lg bg-background/80 backdrop-blur-3xl rounded-t-3xl sm:rounded-3xl border sm:border-border/50 shadow-2xl overflow-y-auto',
               'px-0 ring-1 ring-border/30', /* remove horizontal padding so children fill width on mobile */
               className
             )}

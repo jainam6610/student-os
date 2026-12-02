@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { useStore } from '../lib/store/index.ts'
+import { completeWorkspaceSetup } from '../lib/onboarding-setup.ts'
 import { getFocusDataForRange, getXPDataForRange } from '../lib/analytics-engine.ts'
 
 function resetState() {
@@ -220,4 +221,20 @@ test('habit tick moves streak, analytics and dashboard counters immediately (e)'
   const { computeHabitAnalytics } = await import('../lib/habits/analytics.ts')
   const analytics = computeHabitAnalytics(useStore.getState().habits)
   assert.equal(analytics.overall.currentStreak >= 1, true, 'analytics recomputed from the same array')
+})
+
+test('single-screen setup creates a pinned exam and applies the selected goal', () => {
+  resetState()
+  completeWorkspaceSetup({
+    name: 'Asha', exam: 'jee', examDate: '2030-06-01', loadSyllabus: false,
+    dailyGoal: 180, advanced: true, wakeTime: '07:00', sleepTime: '23:00', studyStyle: 'consistent',
+  })
+  const state = useStore.getState()
+  assert.equal(state.onboardingComplete, true)
+  assert.equal(state.dailyGoal, 180)
+  assert.equal(state.userName, 'Asha')
+  assert.equal(state.exams.length, 1)
+  assert.equal(state.exams[0].title, 'JEE')
+  assert.equal(state.exams[0].isPinned, true)
+  assert.equal(state.exams[0].date.toISOString().slice(0, 10), '2030-06-01')
 })

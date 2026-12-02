@@ -163,7 +163,7 @@ export function FocusView() {
   }
 
   return (
-    <div className="relative flex flex-col min-h-[calc(100dvh-120px)] lg:min-h-[calc(100dvh-48px)] safe-bottom">
+    <div className="relative flex flex-col min-h-[calc(100dvh-120px)] lg:min-h-[calc(100dvh-48px)] safe-top safe-bottom">
       <div className="absolute inset-0 z-0 pointer-events-none overflow-hidden">
         <CanvasErrorBoundary>
           <FocusBrainCanvas />

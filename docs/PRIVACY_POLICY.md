@@ -28,6 +28,7 @@ Student OS is designed with privacy as a core principle. **No account is require
 - **Imported ambient audio:** Audio files you import for focus soundscapes, stored as blobs in the app's local database. Stored locally.
 - **Focus Shield (Deep Lock) data:** Blocked app names, distraction timestamps, interruption counts. Stored locally.
 - **Preferences:** Theme selection, timer settings, daily goals, display preferences. Stored locally.
+- **Optional Android home-screen widget:** Shows a summary (exam countdown, today’s focus against your goal, and streak) from data already stored on your device. The widget stores this summary in private on-device preferences; nothing is transmitted.
 
 ## What We Do NOT Collect
 
@@ -102,7 +103,7 @@ Each foreground service shows a persistent notification and stops when its featu
 
 ### Usage Access
 
-Usage Access (`PACKAGE_USAGE_STATS`) is requested only for the Deep Lock feature. It identifies which app is currently in the foreground so distractions can be blocked during Focus Sessions. This information is processed on-device only and is never uploaded.
+Usage Access (`PACKAGE_USAGE_STATS`) is optional. It supports Deep Lock foreground-app checks and, when you open Trends, on-device screen-time totals and app usage. Usage data is read locally, not stored in Student OS, and never uploaded.
 
 ### Do Not Disturb Access
 

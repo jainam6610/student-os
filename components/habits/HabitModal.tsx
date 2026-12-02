@@ -268,6 +268,8 @@ export function HabitModal({ open, onClose, onSave, editingHabit }: HabitModalPr
               <span className="text-xs text-on-surface-variant">Every</span>
               <input
                 type="number"
+                inputMode="numeric"
+                autoComplete="off"
                 min={2}
                 max={90}
                 value={repeatInterval}
@@ -333,6 +335,8 @@ export function HabitModal({ open, onClose, onSave, editingHabit }: HabitModalPr
           <label className="text-xs font-medium text-on-surface-variant mb-2 block uppercase tracking-wider">Estimated Duration (min)</label>
           <input
             type="number"
+            inputMode="numeric"
+            autoComplete="off"
             min={1}
             max={480}
             value={estimatedDuration}
